@@ -1,0 +1,340 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+"""Per-login s6 ownership. No sessiond/per-UID manager or privileged API calls."""
+import argparse
+import configparser
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import selectors
+import shutil
+import signal
+import socket
+import stat
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+from xml.sax.saxutils import escape
+
+BINDIR = '@SGLOGIN_SESSION_BINDIR@'
+DATADIR = Path('@SGLOGIN_SESSION_DATADIR@')
+AUTH = 'SEAT_CONTEXTD_AUTHORITY_FD'
+STOP = b'SGSTOP1\n'
+ACK = b'ACCEPT1\n'
+# The caller cannot supply commands through the stop protocol.
+SERVICES = {
+    'kwin': ('kwin_wayland_wrapper', '--xwayland'),
+    'powerdevil': ('/usr/lib/org_kde_powerdevil',),
+    'ksmserver': ('ksmserver', '--no-lockscreen'),
+    'kded': ('kded6',),
+    'plasmashell': ('plasmashell',),
+    'polkit': ('/usr/lib/polkit-kde-authentication-agent-1',),
+    'autostart': ('plasma-s6-autostart',),
+    'niri': ('niri', '--session'),
+    'noctalia': ('noctalia',),
+}
+TRUSTED = frozenset(('kwin', 'powerdevil', 'niri', 'noctalia'))
+COMPOSITORS = frozenset(('kwin', 'niri'))
+
+
+def authority():
+    value = os.environ.get(AUTH)
+    if value is None or not value.isdecimal() or int(value) < 3:
+        raise RuntimeError('missing/invalid context authority')
+    fd = int(value)
+    fcntl.fcntl(fd, fcntl.F_GETFD)
+    os.set_inheritable(fd, False)
+    return fd
+
+
+def clean_environment():
+    env = dict(os.environ)
+    for name in (AUTH, 'SEATD_FD', 'SEATD_SOCK', 'LISTEN_FDS', 'LISTEN_PID', 'LISTEN_FDNAMES',
+                 'NOTIFY_SOCKET', 'NOTIFY_FD', 'WATCHDOG_PID', 'WATCHDOG_USEC',
+                 'SGLOGIN_SESSION_NOTIFY_FD'):
+        env.pop(name, None)
+    return env
+
+
+def activation_directory(directory, data_dirs, profile):
+    """Snapshot ordinary activation only; core services belong to supervision."""
+    target = directory / 'activation'
+    target.mkdir(mode=0o700)
+    blocked = {'org.freedesktop.systemd1', 'org.kde.Startup'}
+    if profile == 'plasma':
+        blocked.update(('org.kde.KWin', 'org.kde.KWinWrapper', 'org.kde.ksmserver',
+                        'org.kde.powerdevil', 'org.kde.Polkit1AuthAgent',
+                        'org.kde.polkit-kde-authentication-agent-1',
+                        'org.kde.kded6', 'org.kde.plasmashell', 'org.kde.ScreenBrightness',
+                        'org.kde.Solid.PowerManagement', 'org.kde.Solid.PowerManagement.PolicyAgent',
+                        'org.freedesktop.PowerManagement', 'org.freedesktop.PowerManagement.Inhibit'))
+    for data in data_dirs:
+        for source in sorted((data / 'dbus-1/services').glob('*.service')):
+            try:
+                fd = os.open(source, os.O_RDONLY | os.O_CLOEXEC | os.O_NONBLOCK)
+                try:
+                    if not stat.S_ISREG(os.fstat(fd).st_mode):
+                        continue
+                    content = os.read(fd, 65537).decode()
+                finally:
+                    os.close(fd)
+                if len(content.encode()) > 65536:
+                    continue
+                parsed = configparser.ConfigParser(interpolation=None, strict=False)
+                parsed.read_string(content)
+                name = parsed.get('D-BUS Service', 'Name')
+                if (len(name) > 255 or name in blocked
+                        or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_-]*(?:\.[A-Za-z_][A-Za-z0-9_-]*)+', name)):
+                    continue
+                destination = target / (name + '.service')
+                if not destination.exists():
+                    destination.write_text(content)
+            except (OSError, UnicodeError, configparser.Error):
+                continue
+    return target
+
+
+def stop():
+    path = os.environ.get('SGLOGIN_SESSION_CONTROL')
+    if not path:
+        raise RuntimeError('not a managed session')
+    parent = os.stat(Path(path).parent, follow_symlinks=False)
+    if parent.st_uid != os.getuid() or stat.S_IMODE(parent.st_mode) != 0o700:
+        raise RuntimeError('unsafe control directory')
+    with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as peer:
+        peer.settimeout(5)
+        peer.connect(path)
+        if struct.unpack('3i', peer.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[1] != os.getuid():
+            raise RuntimeError('wrong launcher UID')
+        peer.sendall(STOP)
+        if peer.recv(32) != ACK:
+            raise RuntimeError('stop was not accepted')
+
+
+def service(name):
+    command = SERVICES[name]
+    env = clean_environment()
+    keep = ()
+    if name in TRUSTED:
+        fd = authority()
+        env[AUTH] = str(fd)
+        keep = (fd,)
+    else:
+        inherited = os.environ.pop(AUTH, None)
+        if inherited is not None:
+            os.close(int(inherited))
+    # Readiness metadata is produced by the wrapper, never authority. A restarted
+    # dependent gets the new display metadata without importing arbitrary shell.
+    metadata = Path(os.environ['SGLOGIN_SESSION_DIRECTORY']) / 'display.env'
+    if name not in COMPOSITORS:
+        deadline = time.monotonic() + 60
+        while not metadata.exists():
+            if time.monotonic() >= deadline:
+                raise RuntimeError('compositor display metadata not ready')
+            time.sleep(.1)
+        published = json.loads(metadata.read_text())
+        if not isinstance(published, dict):
+            raise RuntimeError('invalid compositor metadata')
+        for key in ('WAYLAND_DISPLAY', 'DISPLAY', 'XAUTHORITY', 'NIRI_SOCKET'):
+            value = published.get(key)
+            if isinstance(value, str) and '\x00' not in value:
+                env[key] = value
+    if name in COMPOSITORS:
+        env['LIBSEAT_BACKEND'] = 'seat-contextd'
+        metadata.unlink(missing_ok=True)
+    child = subprocess.Popen(command, env=env, pass_fds=keep)
+    def terminate(sig, _frame):
+        try:
+            child.send_signal(sig)
+        except ProcessLookupError:
+            pass
+    signal.signal(signal.SIGTERM, terminate)
+    signal.signal(signal.SIGINT, terminate)
+    if name in COMPOSITORS:
+        deadline = time.monotonic() + 60
+        while not metadata.exists():
+            if child.poll() is not None:
+                return child.returncode or 1
+            if time.monotonic() >= deadline:
+                child.terminate()
+                child.wait(timeout=5)
+                raise RuntimeError('compositor environment readiness timeout')
+            time.sleep(.05)
+        if os.environ.get('SGLOGIN_SESSION_NOTIFY_FD') == '3':
+            os.write(3, b'\n')
+            os.close(3)
+    return child.wait()
+
+
+def launch(profile, source):
+    original = authority()
+    # Keep the launcher's original intact; the supervisor hierarchy receives a
+    # deliberate high-numbered duplicate, disjoint from s6 notification fd 3.
+    fd = fcntl.fcntl(original, fcntl.F_DUPFD_CLOEXEC, 64)
+    runtime = Path(os.environ['XDG_RUNTIME_DIR'])
+    info = runtime.lstat()
+    if (not runtime.is_absolute() or runtime.resolve() != runtime
+            or info.st_uid != os.getuid() or not stat.S_ISDIR(info.st_mode)
+            or stat.S_IMODE(info.st_mode) != 0o700):
+        raise RuntimeError('invalid canonical runtime directory')
+    directory = Path(tempfile.mkdtemp(prefix='sglogin-', dir=runtime))
+    os.chmod(directory, 0o700)
+    scan = directory / 'scan'
+    live = directory / 'live'
+    scan.mkdir()
+    env = clean_environment()
+    env.update(SGLOGIN_SESSION_DIRECTORY=str(directory),
+               SGLOGIN_SESSION_CONTROL=str(directory / 'control'),
+               SGLOGIN_SESSION_PROFILE=profile,
+               XDG_SESSION_TYPE='wayland', _KDE_APPLICATIONS_AS_SERVICE='0',
+               _KDE_APPLICATIONS_AS_SCOPE='0', _KDE_APPLICATIONS_AS_FORKING='1')
+    if profile == 'plasma':
+        env.update(KDE_FULL_SESSION='true', KDE_SESSION_VERSION='6',
+                   XDG_CURRENT_DESKTOP='KDE', XDG_SESSION_DESKTOP='KDE')
+    elif profile == 'noctalia':
+        env.update(XDG_CURRENT_DESKTOP='niri', XDG_SESSION_DESKTOP='niri')
+    # Only the supervisor hierarchy gets authority. Every run entry must use the
+    # selected-service executor; ordinary bus activation never sees it.
+    supervisor_env = dict(env, **{AUTH: str(fd)})
+    listener = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+    listener.bind(str(directory / 'control'))
+    listener.listen(16)
+    listener.setblocking(False)
+    bus = tree = None
+    failed = False
+    requested = False
+    def request(_sig, _frame):
+        nonlocal requested
+        requested = True
+    old = {sig: signal.signal(sig, request) for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)}
+    try:
+        # Explicit activation directories avoid the shared UID runtime service
+        # directory. This bus never inherits authority or a systemd activation env.
+        data_dirs = [Path(os.environ.get('XDG_DATA_HOME', str(Path.home() / '.local/share')))]
+        data_dirs += [Path(p) for p in os.environ.get('XDG_DATA_DIRS', '/usr/local/share:/usr/share').split(':') if p]
+        config = directory / 'bus.conf'
+        activation = activation_directory(directory, data_dirs, profile)
+        service_dirs = '<servicedir>' + escape(str(activation)) + '</servicedir>'
+        config.write_text('<busconfig><type>session</type><keep_umask/><auth>EXTERNAL</auth>'
+                          '<listen>unix:path=' + escape(str(directory / 'bus')) + '</listen>' + service_dirs +
+                          '<policy context="default"><allow send_destination="*" eavesdrop="true"/>'
+                          '<allow eavesdrop="true"/><allow own="*"/></policy></busconfig>')
+        bus = subprocess.Popen(['dbus-daemon', '--config-file=' + str(config), '--nofork', '--nopidfile',
+                                '--print-address=1'], 
+                               env=env, stdout=subprocess.PIPE, start_new_session=True)
+        with selectors.DefaultSelector() as selector:
+            selector.register(bus.stdout, selectors.EVENT_READ)
+            if not selector.select(10):
+                raise RuntimeError('session bus startup timeout')
+        address = os.read(bus.stdout.fileno(), 4096).decode().strip()
+        if not address.startswith('unix:') or '\n' in address:
+            raise RuntimeError('invalid session bus address')
+        bus.stdout.close()
+        env['DBUS_SESSION_BUS_ADDRESS'] = address
+        supervisor_env['DBUS_SESSION_BUS_ADDRESS'] = address
+        if profile == 'plain':
+            if source is None:
+                raise RuntimeError('plain profile requires explicit scan source')
+            shutil.copytree(source, scan, dirs_exist_ok=True, symlinks=False)
+        tree = subprocess.Popen(['s6-svscan', str(scan)], env=supervisor_env,
+                                pass_fds=(fd,), start_new_session=True)
+        if profile != 'plain':
+            compiled = directory / 'compiled'
+            subprocess.run(['s6-rc-compile', str(compiled), str(DATADIR / profile)], env=env, check=True, timeout=30)
+            subprocess.run(['s6-rc-init', '-c', str(compiled), '-l', str(live), str(scan)], env=env, check=True, timeout=30)
+            subprocess.run(['s6-rc', '-l', str(live), '-u', 'change', profile + '-session'], env=env, check=True, timeout=90)
+        with selectors.DefaultSelector() as selector:
+            selector.register(listener, selectors.EVENT_READ)
+            stage = None
+            deadline = None
+            stopping = False
+            while True:
+                for _key, _mask in selector.select(.1):
+                    peer, _ = listener.accept()
+                    with peer:
+                        peer.settimeout(.2)
+                        uid = struct.unpack('3i', peer.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[1]
+                        try:
+                            data, _anc, flags, _addr = peer.recvmsg(32)
+                            if uid == os.getuid() and data == STOP and not flags & (socket.MSG_TRUNC | socket.MSG_CTRUNC):
+                                requested = True
+                                peer.sendall(ACK)  # acceptance BEFORE any teardown
+                        except (OSError, TimeoutError):
+                            pass
+                if bus.poll() is not None and not stopping:
+                    failed = requested = True
+                if tree.poll() is not None:
+                    failed |= tree.returncode != 0
+                    break
+                if requested and not stopping:
+                    stopping = True
+                    if profile != 'plain':
+                        stage = subprocess.Popen(['s6-rc', '-l', str(live), '-d', 'change', profile + '-session'], env=env)
+                    else:
+                        stage = subprocess.Popen(['s6-svscanctl', '-t', str(scan)], env=env)
+                    deadline = time.monotonic() + 90
+                    down = profile != 'plain'
+                if stopping and stage is not None and stage.poll() is not None:
+                    failed |= stage.returncode != 0
+                    stage = None
+                    if down:
+                        down = False
+                        stage = subprocess.Popen(['s6-svscanctl', '-t', str(scan)], env=env)
+                        deadline = time.monotonic() + 30
+                if stopping and time.monotonic() >= deadline:
+                    failed = True
+                    if stage is not None and stage.poll() is None:
+                        stage.kill()
+                        stage.wait()
+                    raise RuntimeError('owned session tree failed to stop within deadline')
+        return 1 if failed else 0
+    finally:
+        # Failure is not a clean teardown receipt. Bound emergency cleanup to this
+        # launcher's own process groups, never a shared manager or another login.
+        for child in (tree, bus):
+            if child is not None:
+                try:
+                    os.killpg(child.pid, signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
+                try:
+                    child.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    os.killpg(child.pid, signal.SIGKILL)
+                    child.wait()
+        listener.close()
+        os.close(fd)
+        shutil.rmtree(directory)
+        for sig, handler in old.items():
+            signal.signal(sig, handler)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('operation', choices=('launch', 'stop', 'service'))
+    parser.add_argument('selection', nargs='?')
+    parser.add_argument('--scan-source', type=Path)
+    args = parser.parse_args()
+    try:
+        if args.operation == 'stop':
+            if args.selection or args.scan_source:
+                parser.error('stop accepts no graph or command')
+            stop()
+            return 0
+        if args.operation == 'service':
+            if args.selection not in SERVICES:
+                parser.error('unknown service')
+            return service(args.selection)
+        if args.selection not in ('plasma', 'noctalia', 'plain'):
+            parser.error('select plasma, noctalia or plain')
+        return launch(args.selection, args.scan_source)
+    except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+        print('sglogin-session:', error, file=sys.stderr)
+        return 1
+
+if __name__ == '__main__':
+    sys.exit(main())

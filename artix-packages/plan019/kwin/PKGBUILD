@@ -1,0 +1,131 @@
+# Maintainer: Felix Yan <felixonmars@archlinux.org>
+# Maintainer: Antonio Rojas <arojas@archlinux.org>
+# Contributor: Andrea Scarpino <andrea@archlinux.org>
+
+pkgname=kwin
+pkgver=6.8.3
+_dirver=$(echo $pkgver | cut -d. -f1-3)
+pkgrel=1
+pkgdesc='An easy to use, but flexible, Wayland compositor'
+arch=(x86_64)
+url='https://kde.org/plasma-desktop/'
+license=(LGPL-2.0-or-later)
+depends=(
+  aurorae
+  breeze
+  glibc
+  iio-sensor-proxy
+  plasma-activities
+  kauth
+  kcmutils
+  kcolorscheme
+  kconfig
+  kcoreaddons
+  kcrash
+  kdbusaddons
+  kdeclarative
+  kdecoration
+  kglobalaccel
+  kglobalacceld
+  kguiaddons
+  ki18n
+  kidletime
+  kirigami
+  kitemmodels
+  knewstuff
+  knighttime
+  knotifications
+  kpackage
+  kquickcharts
+  krunner
+  kscreenlocker
+  kservice
+  ksvg
+  kwayland
+  kwidgetsaddons
+  kwindowsystem
+  kxmlgui
+  lcms2
+  libcanberra
+  libdisplay-info
+  libdrm
+  libei
+  libepoxy
+  libevdev
+  libgcc
+  libinput
+  libpipewire
+  libqaccessibilityclient-qt6
+  libstdc++
+  libxcb
+  libxcvt
+  libxkbcommon
+  mesa
+  milou
+  pipewire-session-manager
+  libplasma
+  qt6-5compat
+  qt6-base
+  qt6-declarative
+  qt6-svg
+  qt6-tools
+  libelogind
+  vulkan-icd-loader
+  wayland
+  xcb-util-keysyms
+  xcb-util-wm
+)
+makedepends=(
+  extra-cmake-modules
+  kdoctools
+  krunner
+  plasma-wayland-protocols
+  python
+  vulkan-headers
+  wayland-protocols
+  xorg-xwayland
+)
+optdepends=(
+  'plasma-keyboard: virtual keyboard'
+)
+groups=(
+  plasma
+)
+
+# Native contributions are GPL-3.0-only; retain upstream per-file notices.
+license+=(GPL-3.0-only)
+makedepends+=(cmake git pkgconf)
+provides+=("sglogin-native-$pkgname=$pkgver")
+depends+=(libseat 'lib-seat-power>=0.1.1' 'sglogin-native-kscreenlocker=6.8.3')
+
+# Fail closed until a complete reviewed fork cohort has actually been published.
+_commit=${SGLOGIN_SOURCE_REVISION:?Set SGLOGIN_SOURCE_REVISION to the approved published fork commit}
+[[ $_commit =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid immutable source revision' >&2; return 1; }
+source=("source::git+https://github.com/shaitan-machine1/kwin.git#commit=$_commit")
+sha256sums=('SKIP')
+
+prepare() {
+  grep -qF '"6.8.3"' "$srcdir/source/CMakeLists.txt"
+  grep -qF 'LibseatSession' "$srcdir/source/src/core/session_libseat.cpp"
+}
+
+build() {
+  cmake -DCMAKE_INSTALL_PREFIX=/usr -B build  -S "$srcdir/source" \
+    -DKDE_INSTALL_LIBEXECDIR=lib \
+    -DKWIN_BUILD_NATIVE_SEAT=ON -DKWIN_BUILD_X11=ON \
+    -DBUILD_TESTING=OFF
+  cmake --build build
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install build
+
+  rm -r $pkgdir/usr/lib/systemd
+}
+
+check() {
+  cmake -S "$srcdir/source/autotests/native-seat" -B native-tests \
+    -DSEAT_POWER_QT_HEADER=/usr/include/KScreenLocker/KScreenLocker/seatpower.h
+  cmake --build native-tests
+  ctest --test-dir native-tests --output-on-failure
+}

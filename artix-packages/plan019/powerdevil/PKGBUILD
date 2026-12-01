@@ -1,0 +1,83 @@
+# Maintainer: Felix Yan <felixonmars@archlinux.org>
+# Maintainer: Antonio Rojas <arojas@archlinux.org>
+# Contributor: Andrea Scarpino <andrea@archlinux.org>
+
+pkgname=powerdevil
+pkgver=6.8.3
+_dirver=$(echo $pkgver | cut -d. -f1-3)
+pkgrel=1
+pkgdesc='Manages the power consumption settings of a Plasma Shell'
+arch=(x86_64)
+url='https://kde.org/plasma-desktop/'
+license=(LGPL-2.0-or-later)
+depends=(ddcutil
+         glibc
+         plasma-activities
+         kauth
+         kcmutils
+         kconfig
+         kcoreaddons
+         kcrash
+         kdbusaddons
+         kglobalaccel
+         ki18n
+         kidletime
+         kirigami
+         kitemmodels
+         knotifications
+         kpackage
+         kservice
+         kxmlgui
+         libkscreen
+         libplasma
+         libstdc++
+         plasma-workspace
+         qcoro
+         qt6-base
+         qt6-declarative
+         solid
+         libelogind
+         wayland)
+makedepends=(extra-cmake-modules
+             kdoctools
+             plasma-wayland-protocols)
+optdepends=('kinfocenter: for the Energy Information KCM'
+            'power-profiles-daemon: power profiles support'
+            'tlp: alternative power profiles support')
+groups=(plasma)
+
+# Native contributions are GPL-3.0-only; retain upstream per-file notices.
+license+=(GPL-3.0-only)
+makedepends+=(cmake git pkgconf)
+provides+=("sglogin-native-$pkgname=$pkgver")
+depends+=('lib-seat-power>=0.1.1' lib-sglogin)
+
+# Fail closed until a complete reviewed fork cohort has actually been published.
+_commit=${SGLOGIN_SOURCE_REVISION:?Set SGLOGIN_SOURCE_REVISION to the approved published fork commit}
+[[ $_commit =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid immutable source revision' >&2; return 1; }
+source=("source::git+https://github.com/shaitan-machine1/powerdevil.git#commit=$_commit")
+sha256sums=('SKIP')
+
+prepare() {
+  grep -qF '"6.8.3"' "$srcdir/source/CMakeLists.txt"
+  grep -qF 'seat_power_last_connect_retryable' "$srcdir/source/daemon/seatpower.cpp"
+}
+
+build() {
+  cmake -DCMAKE_INSTALL_PREFIX=/usr -B build  -S "$srcdir/source" \
+    -DKDE_INSTALL_LIBEXECDIR=lib \
+    -DBUILD_TESTING=OFF
+  cmake --build build
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install build
+
+  rm -r $pkgdir/usr/lib/systemd
+}
+
+check() {
+  cmake -S "$srcdir/source/autotests/native-power" -B native-tests
+  cmake --build native-tests
+  ctest --test-dir native-tests --output-on-failure
+}

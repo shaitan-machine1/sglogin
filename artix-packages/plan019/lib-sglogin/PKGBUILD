@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: GPL-3.0-only
+pkgname=lib-sglogin
+pkgver=0.1.0
+pkgrel=2
+pkgdesc='Synchronous sessiond and native seat-contextd facts for Rust and C'
+arch=(x86_64)
+url='https://github.com/shaitan-machine1/lib-sglogin'
+license=(GPL-3.0-only)
+depends=(dbus gcc-libs glibc)
+makedepends=(cargo git pkgconf rust)
+provides=(libsglogin.so)
+_commit=${SGLOGIN_SOURCE_REVISION:?Set SGLOGIN_SOURCE_REVISION to the approved published fork commit}
+[[ $_commit =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid immutable source revision' >&2; return 1; }
+source=("source::git+https://github.com/shaitan-machine1/lib-sglogin.git#commit=$_commit")
+sha256sums=('SKIP')
+prepare() {
+  cd "$srcdir/source"
+  grep -qF 'seat-contextd' Cargo.toml
+  cargo fetch --locked
+}
+build() {
+  cd "$srcdir/source"
+  cargo build --release --locked --offline --target-dir "$srcdir/cargo-target"
+}
+check() {
+  cd "$srcdir/source"
+  cargo test --locked --offline --workspace --all-targets --target-dir "$srcdir/check-target"
+  SGL_LIBRARY="$srcdir/cargo-target/release/libsglogin.so" ./scripts/stage.sh "$srcdir/library-stage"
+  ./tests/c-smoke.sh "$srcdir/library-stage"
+}
+package() {
+  cd "$srcdir/source"
+  SGL_LIBRARY="$srcdir/cargo-target/release/libsglogin.so" ./scripts/stage.sh "$pkgdir"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/lib-sglogin/LICENSE"
+}

@@ -1,0 +1,75 @@
+# Maintainer: Antonio Rojas <arojas@archlinux.org>
+
+pkgname=kscreenlocker
+pkgver=6.8.3
+_dirver=$(echo $pkgver | cut -d. -f1-3)
+pkgrel=1
+pkgdesc='Library and components for secure lock screen architecture'
+arch=(x86_64)
+url='https://kde.org/plasma-desktop/'
+license=(LGPL-2.0-or-later)
+depends=(glibc
+         kcmutils
+         kconfig
+         kcoreaddons
+         kcrash
+         kdeclarative
+         kglobalaccel
+         ki18n
+         kidletime
+         kio
+         kirigami
+         knotifications
+         kpackage
+         ksvg
+         kwindowsystem
+         kxmlgui
+         layer-shell-qt
+         libkscreen
+         libstdc++
+         pam
+         libplasma
+         qt6-base
+         qt6-declarative)
+makedepends=(extra-cmake-modules
+             kdoctools)
+groups=(plasma)
+
+# Native contributions are GPL-3.0-only; retain upstream per-file notices.
+license+=(GPL-3.0-only)
+makedepends+=(cmake git pkgconf)
+provides+=("sglogin-native-$pkgname=$pkgver")
+depends+=('lib-seat-power>=0.1.1')
+
+# Fail closed until a complete reviewed fork cohort has actually been published.
+_commit=${SGLOGIN_SOURCE_REVISION:?Set SGLOGIN_SOURCE_REVISION to the approved published fork commit}
+[[ $_commit =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid immutable source revision' >&2; return 1; }
+source=("source::git+https://github.com/shaitan-machine1/kscreenlocker.git#commit=$_commit")
+sha256sums=('SKIP')
+source+=(kde.pam)
+sha256sums+=('adba7bb7c27eb3a572e5e9d3cea0dbeebe59d3634472d1863d14fe892cb13b2b')
+source+=(kde-fingerprint.pam)
+sha256sums+=('32734b4e1ec8b7f7e32b6cb2d68285c5c4f15f53736bba085096e76095181241')
+source+=(kde-smartcard.pam)
+sha256sums+=('5d9c31cbf66e8e455b9559c929f184efd598f714743d5a1e6ce20adb44dc4b2d')
+
+prepare() {
+  grep -qF '"6.8.3"' "$srcdir/source/CMakeLists.txt"
+  grep -qF 'seat_power_client_new' "$srcdir/source/seatpower.cpp"
+}
+
+build() {
+  cmake -DCMAKE_INSTALL_PREFIX=/usr -B build  -S "$srcdir/source" \
+    -DKDE_INSTALL_LIBEXECDIR=/usr/lib \
+    -DKSCREENLOCKER_NATIVE_SEAT=ON \
+    -DBUILD_TESTING=OFF
+  cmake --build build
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install build
+
+  install -Dm644 "$srcdir"/kde.pam "$pkgdir"/usr/lib/pam.d/kde
+  install -Dm644 "$srcdir"/kde-fingerprint.pam "$pkgdir"/usr/lib/pam.d/kde-fingerprint
+  install -Dm644 "$srcdir"/kde-smartcard.pam "$pkgdir"/usr/lib/pam.d/kde-smartcard
+}

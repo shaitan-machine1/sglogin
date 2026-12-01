@@ -1,0 +1,10 @@
+[general]
+service = "greetd"
+runfile = "/run/greetd-seat0-vt7.run"
+[multiseatd]
+seat = "seat0"
+vt = 7
+[default_session]
+command = "/usr/bin/cage -s -- /usr/bin/without-seat -- /usr/bin/regreet"
+user = "greeter"
+service = "greetd-greeter"

@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: GPL-3.0-only
+pkgname=seat-deviced
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='All-seat native device broker, explicit-UID ACL owner and seat-udev rules'
+arch=(x86_64)
+url='https://github.com/shaitan-machine1/seat-deviced'
+license=(GPL-3.0-only)
+depends=(dbus gcc-libs glibc libacl libudev udev)
+makedepends=(cargo git pkgconf rust)
+checkdepends=(acl)
+backup=('etc/seat-contextd/manifest/seat-deviced')
+_commit=${SGLOGIN_SOURCE_REVISION:?Set SGLOGIN_SOURCE_REVISION to the approved published fork commit}
+[[ $_commit =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid immutable source revision' >&2; return 1; }
+source=("source::git+https://github.com/shaitan-machine1/seat-deviced.git#commit=$_commit")
+sha256sums=('SKIP')
+prepare() {
+  cd "$srcdir/source"
+  grep -qF 'seat-deviced' dist/manifest/seat-deviced
+  cargo fetch --locked
+}
+build() {
+  cd "$srcdir/source"
+  # Production artifact never enables the regular-file/synthetic test seams.
+  cargo build --release --locked --offline --workspace --target-dir "$srcdir/cargo-target"
+}
+check() {
+  cd "$srcdir/source"
+  cargo test --locked --offline --workspace --all-targets --all-features --target-dir "$srcdir/check-target"
+}
+package() {
+  cd "$srcdir/source"
+  install -Dm755 "$srcdir/cargo-target/release/seat-deviced" "$pkgdir/usr/bin/seat-deviced"
+  install -Dm644 dist/manifest/seat-deviced "$pkgdir/etc/seat-contextd/manifest/seat-deviced"
+  for rule in dist/udev/*.rules; do
+    install -Dm644 "$rule" "$pkgdir/usr/lib/udev/rules.d/${rule##*/}"
+  done
+  install -Dm644 SOURCE.md "$pkgdir/usr/share/doc/seat-deviced/SOURCE.md"
+  install -Dm644 dist/udev/SOURCE.md "$pkgdir/usr/share/doc/seat-deviced/udev-SOURCE.md"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/seat-deviced/LICENSE"
+}

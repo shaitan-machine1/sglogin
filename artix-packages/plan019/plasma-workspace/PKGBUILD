@@ -1,0 +1,161 @@
+# Maintainer: Felix Yan <felixonmars@archlinux.org>
+# Maintainer: Antonio Rojas <arojas@archlinux.org>
+# Contributor: Andrea Scarpino <andrea@archlinux.org>
+# Contributor: Alexey D. <lq07829icatm at rambler.ru>
+
+pkgname=plasma-workspace
+pkgver=6.8.3
+_dirver=$(echo $pkgver | cut -d. -f1-3)
+pkgrel=1
+pkgdesc='KDE Plasma Workspace'
+arch=(x86_64)
+url='https://kde.org/plasma-desktop/'
+license=(LGPL-2.0-or-later)
+depends=(accountsservice
+         appstream-qt
+         dbus
+         fontconfig
+         freetype2
+         glibc
+         icu
+         kactivitymanagerd
+         karchive
+         kauth
+         kbookmarks
+         kcmutils
+         kcolorscheme
+         kcompletion
+         kconfig
+         kconfigwidgets
+         kcoreaddons
+         kcrash
+         kde-cli-tools
+         kdeclarative
+         kded
+         kdbusaddons
+         kglobalaccel
+         kguiaddons
+         kholidays
+         ki18n
+         kiconthemes
+         kidletime
+         kio
+         kio-extras
+         kio-fuse
+         kirigami
+         kirigami-addons
+         kitemmodels
+         kjobwidgets
+         knewstuff
+         knighttime
+         knotifications
+         kpackage
+         kparts
+         kpipewire
+         krunner
+         kquickcharts
+         kscreenlocker
+         kservice
+         kstatusnotifieritem
+         ksvg
+         ksystemstats
+         ktexteditor
+         ktextwidgets
+         kuserfeedback
+         kwallet
+         kwayland
+         kwidgetsaddons
+         kwin
+         kwindowsystem
+         kxmlgui
+         layer-shell-qt
+         libcanberra
+         libice
+         libgcc
+         libkexiv2
+         libksysguard
+         libplasma
+         libqalculate
+         libsm
+         libstdc++
+         libx11
+         libxau
+         libxcb
+         libxcrypt
+         libxft
+         libxtst
+         milou
+         ocean-sound-theme
+         plasma-activities
+         plasma-activities-stats
+         prison
+         qt6-5compat
+         qt6-base
+         qt6-declarative
+         qt6-location
+         qt6-positioning
+         qt6-svg
+         qt6-tools # for qdbus
+         qt6-virtualkeyboard
+         sh
+         solid
+         libelogind
+         union
+         wayland
+         xcb-util
+         xcb-util-cursor
+         xcb-util-image
+         xcb-util-wm
+         xorg-xmessage
+         xorg-xrdb
+         xorg-xwayland
+         zlib)
+makedepends=(baloo
+             extra-cmake-modules
+             kdoctools
+             networkmanager-qt
+             plasma-wayland-protocols
+             qcoro)
+optdepends=('appmenu-gtk-module: global menu support for some GTK3 applications'
+            'baloo: Baloo search runner'
+            'discover: manage applications installation from the launcher'
+            'kdepim-addons: displaying PIM events in the calendar'
+            'kwayland-integration: Wayland integration for Qt5 applications'
+            'networkmanager-qt: IP based geolocation'
+            'plasma-workspace-wallpapers: additional wallpapers'
+            'plasma5-integration: use Plasma settings in Qt5 applications'
+            'xdg-desktop-portal-gtk: sync font settings to Flatpak apps')
+conflicts=(plasma-wayland-session
+           plasma-x11-session)
+groups=(plasma)
+
+# Native contributions are GPL-3.0-only; retain upstream per-file notices.
+license+=(GPL-3.0-only)
+makedepends+=(cmake git pkgconf)
+provides+=("sglogin-native-$pkgname=$pkgver")
+
+# Fail closed until a complete reviewed fork cohort has actually been published.
+_commit=${SGLOGIN_SOURCE_REVISION:?Set SGLOGIN_SOURCE_REVISION to the approved published fork commit}
+[[ $_commit =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid immutable source revision' >&2; return 1; }
+source=("source::git+https://github.com/shaitan-machine1/plasma-workspace.git#commit=$_commit")
+sha256sums=('SKIP')
+
+prepare() {
+  grep -qF '"6.8.3"' "$srcdir/source/CMakeLists.txt"
+  grep -qF 'SGLoginSessionBackend' "$srcdir/source/libkworkspace/sgloginsessionbackend.cpp"
+}
+
+build() {
+  cmake -DCMAKE_INSTALL_PREFIX=/usr -B build -S "$srcdir/source" \
+    -DKDE_INSTALL_LIBEXECDIR=lib \
+    -DGLIBC_LOCALE_GEN=OFF \
+    -DBUILD_TESTING=OFF
+  cmake --build build
+}
+
+package() {
+  depends+=(plasma-integration) # Declare runtime dependency here to avoid dependency cycles at build time
+  DESTDIR="$pkgdir" cmake --install build
+
+  rm -r $pkgdir/usr/lib/systemd
+}

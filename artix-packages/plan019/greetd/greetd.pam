@@ -1,0 +1,9 @@
+#%PAM-1.0
+# Preserve Artix authentication/account/session policy without requiring
+# a particular session-management module.
+auth       required     pam_securetty.so
+auth       requisite    pam_nologin.so
+auth       include      system-local-login
+account    include      system-local-login
+password   include      system-local-login
+session    include      system-local-login

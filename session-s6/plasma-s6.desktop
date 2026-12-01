@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Plasma (SGLogin s6 Wayland)
+Comment=Per-login supervised native Plasma session
+Exec=sglogin-session-launch plasma
+Type=Application
+DesktopNames=KDE

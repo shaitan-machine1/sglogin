@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Noctalia (niri, s6)
+Comment=Per-login native SGLogin session
+Exec=sglogin-session-launch noctalia
+Type=Application
+DesktopNames=niri

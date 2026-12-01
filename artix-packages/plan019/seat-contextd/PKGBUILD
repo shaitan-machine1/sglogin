@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: GPL-3.0-only
+pkgbase=seat-contextd
+pkgname=(seat-contextd lib-seat-context)
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='All-seat context authority, VT policy and synchronous native SDK'
+arch=(x86_64)
+url='https://github.com/shaitan-machine1/seat-contextd'
+license=(GPL-3.0-only)
+makedepends=(cargo git pkgconf rust dbus)
+_commit=${SGLOGIN_SOURCE_REVISION:?Set SGLOGIN_SOURCE_REVISION to the approved published fork commit}
+[[ $_commit =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid immutable source revision' >&2; return 1; }
+source=("source::git+https://github.com/shaitan-machine1/seat-contextd.git#commit=$_commit")
+sha256sums=('SKIP')
+prepare() {
+  cd "$srcdir/source"
+  grep -qF 'org.SGLogin.SeatContextd.Manager' crates/lib-seat-context/src/contract.rs
+  cargo fetch --locked
+}
+build() {
+  cd "$srcdir/source"
+  cargo build --release --locked --offline --workspace --target-dir "$srcdir/cargo-target"
+}
+check() {
+  cd "$srcdir/source"
+  cargo test --locked --offline --workspace --all-targets --all-features --target-dir "$srcdir/check-target"
+}
+package_seat-contextd() {
+  depends=(dbus gcc-libs glibc)
+  cd "$srcdir/source"
+  install -Dm755 "$srcdir/cargo-target/release/seat-contextd" "$pkgdir/usr/bin/seat-contextd"
+  install -Dm755 "$srcdir/cargo-target/release/without-seat" "$pkgdir/usr/bin/without-seat"
+  install -Dm644 dist/dbus/org.SGLogin.SeatContextd.conf "$pkgdir/usr/share/dbus-1/system.d/org.SGLogin.SeatContextd.conf"
+  install -Dm644 docs/API.md "$pkgdir/usr/share/doc/seat-contextd/API.md"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/seat-contextd/LICENSE"
+}
+package_lib-seat-context() {
+  pkgdesc='Synchronous Rust-backed C context SDK (no daemon or executor)'
+  depends=(dbus gcc-libs glibc)
+  provides=(libseat_context.so)
+  cd "$srcdir/source"
+  make sdk TARGET_DIR="$srcdir/cargo-target" PREFIX=/usr LIBDIR=/usr/lib DESTDIR="$pkgdir"
+  install -Dm644 crates/lib-seat-context/dbus/org.SGLogin.SeatContextd.Manager.xml "$pkgdir/usr/share/dbus-1/interfaces/org.SGLogin.SeatContextd.Manager.xml"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/lib-seat-context/LICENSE"
+}

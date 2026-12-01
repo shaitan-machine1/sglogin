@@ -1,0 +1,53 @@
+# Maintainer: Felix Yan <felixonmars@archlinux.org>
+# Maintainer: Antonio Rojas <arojas@archlinux.org>
+# Contributor: Andrea Scarpino <andrea@archlinux.org>
+
+pkgname=solid
+pkgver=6.32.0
+pkgrel=1
+pkgdesc='Hardware integration and detection'
+arch=(x86_64)
+url='https://develop.kde.org/products/frameworks/'
+license=(LGPL-2.0-only LGPL-3.0-only)
+depends=(libstdc++
+         glibc
+         libimobiledevice
+         libplist
+         media-player-info
+         qt6-base
+         libudev
+         udisks2
+         upower
+         util-linux-libs)
+makedepends=(doxygen
+             extra-cmake-modules
+             qt6-declarative
+             qt6-tools)
+optdepends=('qt6-declarative: QML bindings')
+groups=(kf6)
+
+# Native contributions are GPL-3.0-only; retain upstream per-file notices.
+license+=(GPL-3.0-only)
+makedepends+=(cmake git pkgconf)
+provides+=("sglogin-native-$pkgname=$pkgver")
+
+# Fail closed until a complete reviewed fork cohort has actually been published.
+_commit=${SGLOGIN_SOURCE_REVISION:?Set SGLOGIN_SOURCE_REVISION to the approved published fork commit}
+[[ $_commit =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid immutable source revision' >&2; return 1; }
+source=("source::git+https://github.com/shaitan-machine1/solid.git#commit=$_commit")
+sha256sums=('SKIP')
+
+prepare() {
+  grep -qF '"6.32.0"' "$srcdir/source/CMakeLists.txt"
+  grep -qF 'org.SGLogin.SeatPowerd' "$srcdir/source/src/solid/devices/backends/upower/upowerdevice.cpp"
+}
+
+build() {
+  cmake -DCMAKE_INSTALL_PREFIX=/usr -B build -S "$srcdir/source" \
+    -DBUILD_TESTING=OFF
+  cmake --build build
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install build
+}

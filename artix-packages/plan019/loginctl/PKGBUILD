@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: GPL-3.0-only
+pkgname=loginctl
+pkgver=0.4.0
+pkgrel=2
+pkgdesc='Unified administration for native sessions, contexts, devices and power'
+arch=(x86_64)
+url='https://github.com/shaitan-machine1/loginctl'
+license=(GPL-3.0-only)
+depends=(dbus gcc-libs glibc libudev udev)
+makedepends=(cargo git rust)
+checkdepends=(pam)
+optdepends=('seat-contextd: context and VT administration' 'seat-deviced: device ownership'
+            'seat-powerd: native power administration' 'sessiond: containment-derived sessions')
+backup=('etc/loginctl.conf')
+_commit=${SGLOGIN_SOURCE_REVISION:?Set SGLOGIN_SOURCE_REVISION to the approved published fork commit}
+[[ $_commit =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid immutable source revision' >&2; return 1; }
+source=("source::git+https://github.com/shaitan-machine1/loginctl.git#commit=$_commit" loginctl.conf)
+sha256sums=('SKIP' 'SKIP')
+prepare() {
+  cd "$srcdir/source"
+  grep -qF 'lib-seat-power' Cargo.toml
+  cargo fetch --locked
+}
+build() {
+  cd "$srcdir/source"
+  cargo build --release --locked --offline --target-dir "$srcdir/cargo-target"
+}
+check() {
+  cd "$srcdir/source"
+  cargo test --locked --offline --workspace --all-targets --target-dir "$srcdir/check-target"
+  ./tests/pam-env.sh
+}
+package() {
+  cd "$srcdir/source"
+  install -Dm755 "$srcdir/cargo-target/release/loginctl" "$pkgdir/usr/bin/loginctl"
+  install -Dm644 "$srcdir/loginctl.conf" "$pkgdir/etc/loginctl.conf"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/loginctl/LICENSE"
+}
