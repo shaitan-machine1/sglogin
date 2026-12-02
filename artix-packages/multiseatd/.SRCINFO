@@ -1,6 +1,5 @@
 pkgbase = multiseatd
-	pkgdesc = Per-seat contexts, brokered devices, exact ACLs and optional native VT ownership
-	pkgver = 0.4.1
+	pkgver = 0.1.0
 	pkgrel = 1
 	url = https://github.com/shaitan-machine1/multiseatd
 	arch = x86_64
@@ -9,15 +8,32 @@ pkgbase = multiseatd
 	makedepends = cargo
 	makedepends = git
 	makedepends = rust
-	depends = acl
+	makedepends = acl
+	makedepends = dbus
+	makedepends = udev
+	source = git+https://github.com/shaitan-machine1/multiseatd.git#commit=8cd69f201a3849677a8c3b0d2bf441dfbc4112cf
+	sha256sums = SKIP
+
+pkgname = seat-contextd
+	pkgdesc = All-seat context authority, VT policy and synchronous native SDK
 	depends = dbus
 	depends = gcc-libs
 	depends = glibc
-	depends = libudev
-	depends = libseat>=0.9.3-2
-	depends = udev
-	conflicts = multiseat
-	source = git+https://github.com/shaitan-machine1/multiseatd.git#commit=49834268db6fdfee8f061f6c13392d54b1f6fe83
-	sha256sums = SKIP
+	provides = libseat_context.so
 
-pkgname = multiseatd
+pkgname = seat-deviced
+	pkgdesc = Brokered seat devices and direct device ACL management
+	depends = acl
+	depends = gcc-libs
+	depends = glibc
+	depends = seat-contextd
+	depends = udev
+
+pkgname = seat-powerd
+	pkgdesc = Native seat power coordination, inhibitors and kernel backlights
+	depends = dbus
+	depends = gcc-libs
+	depends = glibc
+	depends = seat-contextd
+	depends = udev
+	provides = libseat_power.so

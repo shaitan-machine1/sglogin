@@ -1,6 +1,6 @@
 pkgbase = s6-services
 	pkgver = 0.1.0
-	pkgrel = 6
+	pkgrel = 7
 	url = https://github.com/shaitan-machine1/sglogin
 	arch = any
 	license = GPL-3.0-only
@@ -10,4 +10,4 @@ pkgname = sessiond-s6
 	depends = dbus-s6
 	depends = s6-base
 	depends = s6-rc
-	depends = sessiond
+	depends = sessiond>=0.2.0-3

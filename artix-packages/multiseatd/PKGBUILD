@@ -1,45 +1,57 @@
-pkgname=multiseatd
-pkgver=0.4.1
-pkgrel=2
-pkgdesc='Per-seat contexts, brokered devices, exact ACLs and optional native VT ownership'
+pkgbase=multiseatd
+pkgname=(seat-contextd seat-deviced seat-powerd)
+pkgver=0.1.0
+pkgrel=1
 arch=(x86_64)
 url='https://github.com/shaitan-machine1/multiseatd'
 license=(GPL-3.0-only MIT)
-depends=(acl dbus gcc-libs glibc libudev 'libseat>=0.9.3-2' udev)
-makedepends=(cargo git rust)
-conflicts=(multiseat)
-_commit=11ef8e31d1aacc1c7fa7fa5de7f286cd7a5ddff5
+makedepends=(cargo git rust acl dbus udev)
+_commit=8cd69f201a3849677a8c3b0d2bf441dfbc4112cf
 source=("git+https://github.com/shaitan-machine1/multiseatd.git#commit=$_commit")
 sha256sums=('SKIP')
 
-prepare() {
-  cd "$srcdir/multiseatd"
-  cargo fetch --locked
+prepare() { cd multiseatd; cargo fetch --locked; }
+build() { cd multiseatd; cargo build --release --locked --offline --workspace; }
+check() { cd multiseatd; cargo test --release --locked --offline --workspace --all-targets; }
+
+package_seat-contextd() {
+  pkgdesc='All-seat context authority, VT policy and synchronous native SDK'
+  depends=(dbus gcc-libs glibc)
+  provides=('libseat_context.so')
+  cd multiseatd
+  install -Dm755 target/release/seat-contextd "$pkgdir/usr/bin/seat-contextd"
+  install -Dm755 target/release/without-seat "$pkgdir/usr/bin/without-seat"
+  install -d -m755 "$pkgdir/etc/seat-contextd/manifest"
+  install -Dm644 seat-contextd/dist/dbus/org.SGLogin.SeatContextd.conf "$pkgdir/usr/share/dbus-1/system.d/org.SGLogin.SeatContextd.conf"
+  install -Dm644 seat-contextd/crates/lib-seat-context/dbus/org.SGLogin.SeatContextd.Manager.xml "$pkgdir/usr/share/dbus-1/interfaces/org.SGLogin.SeatContextd.Manager.xml"
+  make -C seat-contextd sdk PREFIX=/usr LIBDIR=/usr/lib DESTDIR="$pkgdir"
+  install -Dm644 seat-contextd/README.md "$pkgdir/usr/share/doc/seat-contextd/README.md"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }
-build() {
-  cd "$srcdir/multiseatd"
-  cargo build --release --locked --offline --no-default-features --workspace --target-dir target/non-vt
-  cargo build --release --locked --offline --no-default-features -p multiseatd --features vt --target-dir target/vt
-}
-check() {
-  cd "$srcdir/multiseatd"
-  cargo test --release --locked --offline --workspace --all-targets --target-dir target/non-vt
-  cargo test --release --locked --offline --workspace --all-targets --features multiseatd/vt --target-dir target/vt
-}
-package() {
-  cd "$srcdir/multiseatd"
-  install -Dm755 target/non-vt/release/multiseatd "$pkgdir/usr/bin/multiseatd"
-  install -Dm755 target/vt/release/multiseatd "$pkgdir/usr/bin/multiseatd-vt"
-  for wrapper in with-seat without-seat; do
-    install -Dm755 "target/non-vt/release/$wrapper" "$pkgdir/usr/libexec/multiseatd/$wrapper"
-  done
-  install -Dm644 dist/dbus/org.SGLogin.Multiseatd1.conf "$pkgdir/usr/share/dbus-1/system.d/org.SGLogin.Multiseatd1.conf"
+
+package_seat-deviced() {
+  pkgdesc='Brokered seat devices and direct device ACL management'
+  depends=(acl gcc-libs glibc seat-contextd udev)
+  cd multiseatd
+  install -Dm755 target/release/seat-deviced "$pkgdir/usr/bin/seat-deviced"
+  install -Dm644 seat-deviced/dist/manifest/seat-deviced "$pkgdir/etc/seat-contextd/manifest/seat-deviced"
   for rule in 70-uaccess.rules 71-seat.rules 73-seat-late.rules; do
-    install -Dm644 "dist/udev/$rule" "$pkgdir/usr/lib/udev/rules.d/$rule"
+    install -Dm644 "seat-deviced/dist/udev/$rule" "$pkgdir/usr/lib/udev/rules.d/$rule"
   done
-  for doc in README.md docs/API.md docs/BEHAVIOR.md; do
-    install -Dm644 "$doc" "$pkgdir/usr/share/doc/multiseatd/${doc##*/}"
-  done
-  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE.multiseatd"
-  install -Dm644 crates/seat-udev/LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE.seat-udev"
+  install -Dm644 seat-deviced/README.md "$pkgdir/usr/share/doc/seat-deviced/README.md"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
+
+package_seat-powerd() {
+  pkgdesc='Native seat power coordination, inhibitors and kernel backlights'
+  depends=(dbus gcc-libs glibc seat-contextd udev)
+  provides=('libseat_power.so')
+  cd multiseatd
+  install -Dm755 target/release/seat-powerd "$pkgdir/usr/bin/seat-powerd"
+  install -Dm644 seat-powerd/dist/manifest/seat-powerd "$pkgdir/etc/seat-contextd/manifest/seat-powerd"
+  install -Dm644 seat-powerd/dist/dbus/org.SGLogin.SeatPowerd.conf "$pkgdir/usr/share/dbus-1/system.d/org.SGLogin.SeatPowerd.conf"
+  install -Dm644 seat-powerd/crates/lib-seat-power/dbus/org.SGLogin.SeatPowerd.xml "$pkgdir/usr/share/dbus-1/interfaces/org.SGLogin.SeatPowerd.xml"
+  make -C seat-powerd sdk PREFIX=/usr LIBDIR=/usr/lib DESTDIR="$pkgdir"
+  install -Dm644 seat-powerd/README.md "$pkgdir/usr/share/doc/seat-powerd/README.md"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }

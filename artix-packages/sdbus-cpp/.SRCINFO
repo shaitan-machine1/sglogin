@@ -1,0 +1,29 @@
+pkgbase = sglogin-sdbus-cpp
+	pkgdesc = Upstream sdbus-c++ with private sd-bus transport for the SGLogin profile
+	pkgver = 2.4.0
+	pkgrel = 1
+	url = https://github.com/Kistler-Group/sdbus-cpp
+	arch = x86_64
+	license = LGPL-2.1-only
+	license = LicenseRef-sdbus-c++-LGPL-Exception-1.0
+	license = LGPL-2.1-or-later
+	makedepends = cmake
+	makedepends = gperf
+	makedepends = libxcrypt
+	makedepends = meson
+	makedepends = ninja
+	makedepends = pkgconf
+	makedepends = util-linux
+	makedepends = python
+	depends = gcc-libs
+	depends = glibc
+	depends = libcap
+	provides = sdbus-cpp=2.4.0
+	provides = libsdbus-c++.so=2-64
+	conflicts = sdbus-cpp
+	source = sdbus-cpp-2.4.0.tar.gz::https://codeload.github.com/Kistler-Group/sdbus-cpp/tar.gz/83c6786e843795bef1667c178fd387cdafbc5d84
+	source = systemd-259.tar.gz::https://codeload.github.com/systemd/systemd/tar.gz/refs/tags/v259
+	sha256sums = 76ea706d05646797d24be8f2b03f393382a2099ebba438ad4ded59c56e07eab2
+	sha256sums = a84123692d1add7f9c48fd11cdf5f901393008c2d2ade667c18f25a20bf1290d
+
+pkgname = sglogin-sdbus-cpp

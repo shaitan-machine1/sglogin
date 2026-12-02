@@ -1,7 +1,7 @@
 pkgbase = sessiond
 	pkgdesc = Local session SDK, PAM modules and daemon-owned session lifecycle
 	pkgver = 0.2.0
-	pkgrel = 1
+	pkgrel = 3
 	url = https://github.com/shaitan-machine1/sessiond
 	arch = x86_64
 	license = GPL-3.0-only
@@ -18,7 +18,7 @@ pkgbase = sessiond
 	backup = etc/sessiond.conf
 	backup = etc/pam.d/sessiond-session
 	backup = etc/pam.d/sessiond-user
-	source = git+https://github.com/shaitan-machine1/sessiond.git#commit=7b2038f3bc43c3c1c9ba030762672668a69b3f66
+	source = git+https://github.com/shaitan-machine1/sessiond.git#commit=d1478bb08be8f8c574ae4fa57d50141f906e5adb
 	sha256sums = SKIP
 
 pkgname = sessiond

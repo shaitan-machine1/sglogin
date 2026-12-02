@@ -1,0 +1,36 @@
+pkgbase = logind-compat
+	pkgver = 0.1.0
+	pkgrel = 1
+	url = https://github.com/shaitan-machine1/logind-compat
+	arch = x86_64
+	license = GPL-3.0-only
+	makedepends = cargo
+	makedepends = git
+	makedepends = rust
+	makedepends = dbus
+	source = git+https://github.com/shaitan-machine1/logind-compat.git#commit=bbe979f56e70fb88c6efb3e052bb72dd0df4ebb7
+	sha256sums = SKIP
+
+pkgname = logind-compat
+	pkgdesc = Scoped login1 daemon and power-only loginctl for SGLogin
+	depends = dbus
+	depends = gcc-libs
+	depends = glibc
+	depends = logind-compat-libelogind
+	depends = polkit
+	depends = seat-contextd
+	depends = sessiond
+	optdepends = seat-powerd: native power, inhibitors and backlights
+	provides = elogind
+	provides = logind
+	conflicts = elogind
+	conflicts = loginctl
+
+pkgname = logind-compat-libelogind
+	pkgdesc = Versioned client ABI for the supported Artix login facts consumers
+	depends = dbus
+	depends = gcc-libs
+	depends = glibc
+	provides = libelogind
+	provides = libelogind.so=0-64
+	conflicts = libelogind

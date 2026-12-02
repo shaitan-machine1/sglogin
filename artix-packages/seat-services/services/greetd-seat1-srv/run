@@ -1,5 +1,4 @@
 #!/bin/sh
 set -eu
 exec 2>&1
-timeout 12 /usr/bin/loginctl seat context seat1 list >/dev/null
 exec /usr/bin/greetd --config /etc/greetd/seat1.toml

@@ -1,7 +1,7 @@
 pkgbase = greetd-multiseatd
 	pkgdesc = Upstream-based greetd with PAM-only sessions and minimal multiseatd integration
 	pkgver = 0.10.3
-	pkgrel = 8
+	pkgrel = 9
 	url = https://github.com/shaitan-machine1/greetd
 	arch = x86_64
 	license = GPL-3.0-only
@@ -15,7 +15,9 @@ pkgbase = greetd-multiseatd
 	depends = pambase
 	depends = esysusers
 	depends = etmpfiles
-	depends = multiseatd>=0.4.1
+	depends = seat-contextd
+	depends = seat-deviced
+	depends = sessiond
 	depends = cage
 	depends = greetd-regreet
 	optdepends = sglogin-weston-desktop-entry: managed Weston desktop entrypoint
@@ -26,7 +28,7 @@ pkgbase = greetd-multiseatd
 	backup = etc/pam.d/greetd
 	backup = etc/pam.d/greetd-greeter
 	backup = etc/tmpfiles.d/regreet.conf
-	source = git+https://github.com/shaitan-machine1/greetd.git#commit=118a0cfd6da0405cab74fab2bb9aeea885160168
+	source = git+https://github.com/shaitan-machine1/greetd.git#commit=9b1aaca8cacde80d4cfe660c4de5947dcb065f07
 	source = greetd.pam
 	source = greetd-greeter.pam
 	source = greetd.sysusers

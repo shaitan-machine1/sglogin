@@ -3,6 +3,8 @@
 **/*.pkg.tar.*
 /libseat/libseat/
 /multiseatd/multiseatd/
+/logind-compat/logind-compat/
 /loginctl/loginctl/
+/sdbus-cpp/*.tar.gz
 /greetd/greetd/
 /sessiond/sessiond/

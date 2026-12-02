@@ -1,35 +1,44 @@
 pkgbase = seat-services
 	pkgver = 0.1.0
-	pkgrel = 4
+	pkgrel = 5
 	url = https://github.com/shaitan-machine1/sglogin
 	arch = any
 	license = GPL-3.0-only
 	source = 74-multiseatd-vts.rules
 	sha256sums = SKIP
 
-pkgname = multiseatd-seat0-s6
-	pkgdesc = Native VT7–11 multiseatd seat0 s6 service
+pkgname = seat-contextd-s6
+	pkgdesc = All-seat context authority s6 service with readiness notification
 	depends = dbus-s6
-	depends = multiseatd>=0.4.0
+	depends = seat-contextd
 	depends = s6-base
 	depends = s6-rc
+	depends = s6-scripts
 	depends = udev
 
-pkgname = multiseatd-seat1-s6
-	pkgdesc = Non-VT multiseatd seat1 s6 service
-	depends = dbus-s6
-	depends = multiseatd>=0.4.0
+pkgname = seat-deviced-s6
+	pkgdesc = All-seat device broker and ACL s6 service
+	depends = seat-deviced
 	depends = s6-base
 	depends = s6-rc
+	depends = s6-scripts
+	depends = udev
+
+pkgname = seat-powerd-s6
+	pkgdesc = Machine-wide native power and backlight s6 service
+	depends = dbus-s6
+	depends = seat-powerd
+	depends = s6-base
+	depends = s6-rc
+	depends = s6-scripts
 	depends = udev
 
 pkgname = greetd-seat0-s6
-	pkgdesc = PAM-only greetd seat0 VT7 controller s6 service
+	pkgdesc = Managed greetd seat0 VT7 controller s6 service
 	depends = coreutils
 	depends = dbus-s6
 	depends = greetd-multiseatd
-	depends = loginctl
-	depends = multiseatd-seat0-s6
+	depends = seat-contextd-s6
 	depends = s6-base
 	depends = s6-rc
 	depends = udev
@@ -38,12 +47,11 @@ pkgname = greetd-seat0-s6
 	conflicts = init-sddm
 
 pkgname = greetd-seat1-s6
-	pkgdesc = Additional non-VT PAM-only greetd seat1 controller s6 service
+	pkgdesc = Additional non-VT managed greetd seat1 controller s6 service
 	depends = coreutils
 	depends = dbus-s6
 	depends = greetd-multiseatd
-	depends = loginctl
-	depends = multiseatd-seat1-s6
+	depends = seat-contextd-s6
 	depends = s6-base
 	depends = s6-rc
 	depends = udev
