@@ -6,10 +6,10 @@ UPower. Use upstream Niri with the maintained C libseat and upstream Noctalia
 with explicit power commands. KDE and the full elogind API are not covered.
 
 The packages are build- and fixture-tested, not approved for installed cutover.
-Artix polkit's shipped `/etc/polkit-1/rules.d/99-artix.rules` grants ordinary
-login1 poweroff, reboot and suspend independently of session activity. The
-compatibility service respects configured polkit policy; the rule needs a
-site policy decision before using this profile with foreground-only defaults.
+This profile keeps stock Artix polkit and its unmodified
+`/etc/polkit-1/rules.d/99-artix.rules`. That rule grants the ordinary login1
+poweroff, reboot and suspend actions independently of session activity. SGLogin
+ships no duplicate rule; inhibitor checks and separate polkit actions still apply.
 
 ## Packages
 
