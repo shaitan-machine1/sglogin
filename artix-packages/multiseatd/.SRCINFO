@@ -1,6 +1,6 @@
 pkgbase = multiseatd
 	pkgver = 0.1.0
-	pkgrel = 3
+	pkgrel = 4
 	url = https://github.com/shaitan-machine1/multiseatd
 	arch = x86_64
 	license = GPL-3.0-only
@@ -11,7 +11,7 @@ pkgbase = multiseatd
 	makedepends = acl
 	makedepends = dbus
 	makedepends = udev
-	source = git+https://github.com/shaitan-machine1/multiseatd.git#commit=05e2844764b7527a35f367bc4397a69b73558929
+	source = git+https://github.com/shaitan-machine1/multiseatd.git#commit=e8fbcb4e889008268ea1050024e428b6667e6901
 	sha256sums = SKIP
 
 pkgname = seat-contextd

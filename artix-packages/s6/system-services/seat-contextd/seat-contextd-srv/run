@@ -1,5 +1,5 @@
 #!/bin/sh
 set -eu
 exec 2>&1
-# Keep this disjoint from gettys and aligned with 74-multiseatd-vts.rules.
+# Keep these VTs disjoint from gettys and recovery terminals.
 exec /usr/bin/seat-contextd --vts 7,8,9,10,11 --ready-fd 3

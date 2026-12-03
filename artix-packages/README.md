@@ -17,15 +17,14 @@ ships no duplicate rule; inhibitor checks and separate polkit actions still appl
 | Recipe | Outputs |
 | --- | --- |
 | `sessiond` | Session daemon, SDK, PAM modules and sessiond PAM includes |
-| `s6-services` | `sessiond-s6` |
 | `multiseatd` | `seat-contextd`, `seat-deviced`, `seat-powerd`; one process per daemon, not per seat |
-| `seat-services` | `seat-contextd-s6`, `seat-deviced-s6`, `seat-powerd-s6`; optional `greetd-seat0-s6` and `greetd-seat1-s6` |
 | `libseat` | Maintained C libseat with the seat-contextd backend; no seatd daemon |
 | `greetd` | `greetd-multiseatd`, based on upstream greetd with native context integration |
 | `logind-compat` | Scoped login1 daemon, power-only `loginctl`, and the Artix-compatible SDK and NSS module in one package |
-| `logind-compat-s6` | `logind` bundle membership and readiness service; provides `init-logind`, `init-elogind`, and `logind-s6` |
-| `s6-user-service-manager`, `dbus-s6-user`, `pipewire-s6-user`, `s6-frontend` | Existing independently selected user-service integration |
-| `weston-desktop-entry` | Optional managed Weston launcher entry |
+| `s6/system-services` | `sessiond-s6`, `seat-contextd-s6`, `seat-deviced-s6`, `seat-powerd-s6`, `logind-compat-s6`, and optional `greetd-seat0-s6` and `greetd-seat1-s6` |
+| `s6/user/service-manager` | `s6-user-service-manager` |
+| `s6/user/services/{dbus,pipewire}` | `dbus-s6-user`, `pipewire-s6-user` (PipeWire, PulseAudio compatibility and WirePlumber) |
+| `s6/frontend` | `s6-frontend` with the user configuration patch |
 
 This profile does not ship the retired `loginctl`, `sglogin-polkit`,
 `lib-sglogin`, `init-logind-none`, or `sglogin-sdbus-cpp` recipes. The scoped
@@ -76,7 +75,9 @@ include explicitly, before session `pam_env`, and do not duplicate it through
 a shared include. PAM core opens locally, but optional runtime readiness can
 fail if a login races sessiond startup. Reserve VTs 7–11 for seat-contextd and
 leave a separate recovery VT/SSH path. These are target configuration choices,
-not effects of running a package build.
+not effects of running a package build. The profile doesn't ship a udev rule
+for VT modes or a Weston desktop entry. A manually installed VT rule is
+not removed by upgrading the packages.
 
 Configure Noctalia without the default uncoordinated fallbacks:
 

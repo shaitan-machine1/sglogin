@@ -1,6 +1,0 @@
-[Desktop Entry]
-Name=Weston (SGLogin)
-Comment=Weston with a fresh context-managed libseat connection
-Exec=/usr/bin/weston --backend=drm-backend.so
-Type=Application
-DesktopNames=Weston

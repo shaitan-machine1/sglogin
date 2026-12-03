@@ -1,11 +1,16 @@
-pkgbase = seat-services
+pkgbase = sglogin-system-services-s6
 	pkgver = 0.1.0
-	pkgrel = 6
+	pkgrel = 8
 	url = https://github.com/shaitan-machine1/sglogin
 	arch = any
 	license = GPL-3.0-only
-	source = 74-multiseatd-vts.rules
-	sha256sums = SKIP
+
+pkgname = sessiond-s6
+	pkgdesc = s6-rc service definition for sessiond
+	depends = dbus-s6
+	depends = s6-base
+	depends = s6-rc
+	depends = sessiond>=0.2.0-3
 
 pkgname = seat-contextd-s6
 	pkgdesc = All-seat context authority s6 service with readiness notification
@@ -32,6 +37,24 @@ pkgname = seat-powerd-s6
 	depends = s6-rc
 	depends = s6-scripts
 	depends = udev
+
+pkgname = logind-compat-s6
+	pkgdesc = s6 service and logind bundle membership for SGLogin login1 compatibility
+	depends = coreutils
+	depends = dbus-s6
+	depends = logind-compat>=0.1.0-3
+	depends = s6-base
+	depends = s6-rc
+	depends = s6-scripts
+	depends = seat-contextd-s6
+	depends = seat-powerd-s6>=0.1.0-8
+	depends = sessiond-s6
+	provides = init-logind
+	provides = init-elogind
+	provides = logind-s6
+	conflicts = init-logind
+	conflicts = init-elogind
+	conflicts = logind-s6
 
 pkgname = greetd-seat0-s6
 	pkgdesc = Managed greetd seat0 VT7 controller s6 service

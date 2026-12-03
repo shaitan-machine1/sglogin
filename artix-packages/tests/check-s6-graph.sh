@@ -10,7 +10,7 @@ mirror=${SGLOGIN_ARTIX_MIRROR-https://mirror.clarkson.edu/artix-linux/repos}
 work=$(mktemp -d "${TMPDIR:-/tmp}/sglogin-s6-graph.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 stage="$work/stage"
-mkdir -p "$stage" "$work/recipes"
+mkdir -p "$stage" "$work/recipes/s6"
 while read -r channel archive digest; do
     [[ -n $channel && $channel != '#'* ]] || continue
     path="$cache/$archive"
@@ -25,18 +25,14 @@ while read -r channel archive digest; do
     bsdtar -xf "$path" -C "$stage"
 done < tests/s6-cohort.lock
 cp "$recipes/LICENSE" "$work/recipes/"
-for recipe in s6-services seat-services logind-compat-s6; do
-    build="$work/recipes/$recipe"
-    mkdir "$build"
-    cp -a "$recipes/$recipe/PKGBUILD" "$recipes/$recipe/services" "$build/"
-    if [[ $recipe == seat-services ]]; then
-        cp "$recipes/$recipe/74-multiseatd-vts.rules" "$build/"
-    fi
-    (cd "$build" && PKGDEST="$build" makepkg --cleanbuild --nodeps --noconfirm)
-    for archive in "$build"/*.pkg.tar.zst; do
-        bsdtar -xf "$archive" -C "$stage"
-    done
+build="$work/recipes/s6/system-services"
+mkdir "$build"
+cp -a "$recipes/s6/system-services/PKGBUILD" "$recipes/s6/system-services/"*/ "$build/"
+(cd "$build" && PKGDEST="$build" makepkg --cleanbuild --nodeps --noconfirm)
+for archive in "$build"/*.pkg.tar.zst; do
+    bsdtar -xf "$archive" -C "$stage"
 done
+[[ ! -e $stage/usr/lib/udev/rules.d/74-multiseatd-vts.rules ]]
 sv="$stage/etc/s6/sv"
 # These represent site-owned infrastructure in the stock graph. Never run them.
 for dep in mount-filesystems rc-local; do
