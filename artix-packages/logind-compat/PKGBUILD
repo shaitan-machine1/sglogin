@@ -7,7 +7,7 @@ url='https://github.com/shaitan-machine1/logind-compat'
 license=(GPL-3.0-only)
 makedepends=(acl audit cargo dbus git gperf intltool libcap libutempter meson ninja pam
              polkit python-jinja rust udev util-linux)
-_commit=c7dd4b105030a3122cacb835b5b58fe218542dd2
+_commit=5e151214ae2ebfa4e4ce3ec6f29fd07b419f0573
 _elogind_tag=v257.16
 source=("git+https://github.com/shaitan-machine1/logind-compat.git#commit=$_commit"
         "git+https://github.com/elogind/elogind.git#tag=$_elogind_tag")
@@ -21,7 +21,11 @@ prepare() {
 }
 build() {
   cd logind-compat
-  CARGO_NET_OFFLINE=true ELOGIND_GIT_SOURCE="$srcdir/elogind" make
+  local rust_paths="--remap-path-prefix=$srcdir/logind-compat=/usr/src/logind-compat"
+  rust_paths+=" --remap-path-prefix=$srcdir/rust-vendor=/usr/src/logind-compat/vendor"
+  CFLAGS="$CFLAGS -ffile-prefix-map=$srcdir=/usr/src/logind-compat/build" \
+    RUSTFLAGS="${RUSTFLAGS:-} $rust_paths" CARGO_NET_OFFLINE=true \
+    ELOGIND_GIT_SOURCE="$srcdir/elogind" make
 }
 check() {
   cd logind-compat

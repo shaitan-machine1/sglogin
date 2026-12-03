@@ -21,7 +21,7 @@ pkgbase = logind-compat
 	makedepends = rust
 	makedepends = udev
 	makedepends = util-linux
-	source = git+https://github.com/shaitan-machine1/logind-compat.git#commit=c7dd4b105030a3122cacb835b5b58fe218542dd2
+	source = git+https://github.com/shaitan-machine1/logind-compat.git#commit=5e151214ae2ebfa4e4ce3ec6f29fd07b419f0573
 	source = git+https://github.com/elogind/elogind.git#tag=v257.16
 	sha256sums = SKIP
 	sha256sums = 8053805755c892c62ff89e8f2ab05ad27ee7b5c303e66eaa5b28979f6b54ec82
