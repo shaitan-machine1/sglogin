@@ -48,7 +48,7 @@ export LD_LIBRARY_PATH="$stage/usr/lib"
 export PATH="$stage/usr/bin:$PATH"
 s6-rc-compile "$work/compiled" "$sv"
 printf '\nChecking package-generated dependencies, readiness and topology\n'
-for srv in logind-compat-srv seat-contextd-srv sessiond-srv; do
+for srv in logind-compat-srv seat-contextd-srv seat-powerd-srv sessiond-srv; do
     grep -qx 3 "$sv/$srv/notification-fd"
     grep -q -- '--ready-fd 3' "$sv/$srv/run"
 done
@@ -61,7 +61,11 @@ for obsolete in elogind-srv multiseatd-seat0-srv multiseatd-seat1-srv; do
 done
 [[ -e $sv/logind/contents.d/logind-compat-srv ]]
 [[ -e $sv/NetworkManager-srv/dependencies.d/logind ]]
-[[ -e $sv/logind-compat-srv/dependencies.d/sessiond-srv && -e $sv/logind-compat-srv/dependencies.d/seat-contextd-srv ]]
+for dependency in dbus-srv mount-tmpfs sessiond-srv seat-contextd-srv seat-powerd-srv; do
+    [[ -f $sv/logind-compat-srv/dependencies.d/$dependency ]]
+done
+s6-rc-db -c "$work/compiled" all-dependencies NetworkManager-srv > "$work/nm-dependencies"
+grep -Fxq seat-powerd-srv "$work/nm-dependencies"
 grep -qx oneshot "$sv/logind-seat-marker/type"
 [[ -f $sv/sessiond-srv/dependencies.d/logind-seat-marker ]]
 [[ -f $sv/logind-seat-marker/dependencies.d/dbus-srv && -f $sv/logind-seat-marker/dependencies.d/mount-tmpfs ]]

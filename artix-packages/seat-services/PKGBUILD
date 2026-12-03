@@ -1,7 +1,7 @@
 pkgbase=seat-services
 pkgname=(seat-contextd-s6 seat-deviced-s6 seat-powerd-s6 greetd-seat0-s6 greetd-seat1-s6)
 pkgver=0.1.0
-pkgrel=5
+pkgrel=6
 arch=(any)
 url='https://github.com/shaitan-machine1/sglogin'
 license=(GPL-3.0-only)
@@ -26,8 +26,8 @@ package_seat-deviced-s6() {
   _install_services seat-deviced-srv seat-deviced-log
 }
 package_seat-powerd-s6() {
-  pkgdesc='Machine-wide native power and backlight s6 service'
-  depends=(dbus-s6 seat-powerd s6-base s6-rc s6-scripts udev)
+  pkgdesc='Machine-wide native power and backlight s6 service with readiness notification'
+  depends=(dbus-s6 'seat-powerd>=0.1.0-3' s6-base s6-rc s6-scripts udev)
   _install_services seat-powerd-srv seat-powerd-log
 }
 package_greetd-seat0-s6() {

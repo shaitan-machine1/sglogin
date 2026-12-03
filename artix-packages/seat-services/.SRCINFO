@@ -1,6 +1,6 @@
 pkgbase = seat-services
 	pkgver = 0.1.0
-	pkgrel = 5
+	pkgrel = 6
 	url = https://github.com/shaitan-machine1/sglogin
 	arch = any
 	license = GPL-3.0-only
@@ -25,9 +25,9 @@ pkgname = seat-deviced-s6
 	depends = udev
 
 pkgname = seat-powerd-s6
-	pkgdesc = Machine-wide native power and backlight s6 service
+	pkgdesc = Machine-wide native power and backlight s6 service with readiness notification
 	depends = dbus-s6
-	depends = seat-powerd
+	depends = seat-powerd>=0.1.0-3
 	depends = s6-base
 	depends = s6-rc
 	depends = s6-scripts

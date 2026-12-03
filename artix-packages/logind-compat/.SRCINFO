@@ -1,9 +1,11 @@
 pkgbase = logind-compat
+	pkgdesc = Scoped login1 daemon, power-only loginctl, and Artix libelogind client ABI
 	pkgver = 0.1.0
-	pkgrel = 2
+	pkgrel = 3
 	url = https://github.com/shaitan-machine1/logind-compat
 	arch = x86_64
 	license = GPL-3.0-only
+	license = LGPL-2.1-or-later
 	makedepends = acl
 	makedepends = audit
 	makedepends = cargo
@@ -21,35 +23,26 @@ pkgbase = logind-compat
 	makedepends = rust
 	makedepends = udev
 	makedepends = util-linux
-	source = git+https://github.com/shaitan-machine1/logind-compat.git#commit=5e151214ae2ebfa4e4ce3ec6f29fd07b419f0573
-	source = git+https://github.com/elogind/elogind.git#tag=v257.16
-	sha256sums = SKIP
-	sha256sums = 8053805755c892c62ff89e8f2ab05ad27ee7b5c303e66eaa5b28979f6b54ec82
-
-pkgname = logind-compat
-	pkgdesc = Scoped login1 daemon and power-only loginctl for SGLogin
-	depends = dbus
-	depends = glibc
-	depends = libgcc
-	depends = polkit
-	depends = seat-contextd
-	depends = sessiond
-	optdepends = seat-powerd: native power, inhibitors and backlights
-	provides = elogind
-	conflicts = elogind
-	conflicts = loginctl
-
-pkgname = logind-compat-libelogind
-	pkgdesc = Artix libelogind 257.16 client ABI backed by SGLogin, with upstream NSS and SDK headers
-	license = GPL-3.0-only
-	license = LGPL-2.1-or-later
 	depends = dbus
 	depends = glibc
 	depends = libgcc
 	depends = libcap
 	depends = libcap.so=2-64
 	depends = libudev>=257
+	depends = polkit
+	depends = seat-contextd
+	depends = seat-powerd
+	depends = sessiond
+	provides = elogind
 	provides = libelogind
 	provides = libelogind.so=0-64
 	provides = liblogind=257.16
+	conflicts = elogind
 	conflicts = libelogind
+	conflicts = loginctl
+	source = git+https://github.com/shaitan-machine1/logind-compat.git#commit=92d439557480bd10a55e036b61aa41f86c148591
+	source = git+https://github.com/elogind/elogind.git#tag=v257.16
+	sha256sums = SKIP
+	sha256sums = 8053805755c892c62ff89e8f2ab05ad27ee7b5c303e66eaa5b28979f6b54ec82
+
+pkgname = logind-compat

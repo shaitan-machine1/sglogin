@@ -1,14 +1,19 @@
-pkgbase=logind-compat
-pkgname=(logind-compat logind-compat-libelogind)
+pkgname=logind-compat
 pkgver=0.1.0
-pkgrel=2
+pkgrel=3
+pkgdesc='Scoped login1 daemon, power-only loginctl, and Artix libelogind client ABI'
 arch=(x86_64)
 url='https://github.com/shaitan-machine1/logind-compat'
-license=(GPL-3.0-only)
+license=(GPL-3.0-only LGPL-2.1-or-later)
+depends=(dbus glibc libgcc libcap 'libcap.so=2-64' 'libudev>=257' polkit
+         seat-contextd seat-powerd sessiond)
 makedepends=(acl audit cargo dbus git gperf intltool libcap libutempter meson ninja pam
              polkit python-jinja rust udev util-linux)
-_commit=5e151214ae2ebfa4e4ce3ec6f29fd07b419f0573
+_commit=92d439557480bd10a55e036b61aa41f86c148591
 _elogind_tag=v257.16
+# The scoped daemon satisfies stock NetworkManager's elogind dependency.
+provides=(elogind libelogind 'libelogind.so=0-64' "liblogind=${_elogind_tag#v}")
+conflicts=(elogind libelogind loginctl)
 source=("git+https://github.com/shaitan-machine1/logind-compat.git#commit=$_commit"
         "git+https://github.com/elogind/elogind.git#tag=$_elogind_tag")
 sha256sums=('SKIP' '8053805755c892c62ff89e8f2ab05ad27ee7b5c303e66eaa5b28979f6b54ec82')
@@ -41,13 +46,7 @@ check() {
   fi
 }
 
-package_logind-compat() {
-  pkgdesc='Scoped login1 daemon and power-only loginctl for SGLogin'
-  depends=(dbus glibc libgcc polkit seat-contextd sessiond)
-  optdepends=('seat-powerd: native power, inhibitors and backlights')
-  # Stock Artix NetworkManager requires the tested login1 service, not only libelogind.
-  provides=(elogind)
-  conflicts=(elogind loginctl)
+package() {
   cd logind-compat
   install -Dm755 target/release/logind-compatd "$pkgdir/usr/bin/logind-compatd"
   install -Dm755 target/release/loginctl "$pkgdir/usr/bin/loginctl"
@@ -56,16 +55,6 @@ package_logind-compat() {
   install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
   install -Dm644 docs/login1.md "$pkgdir/usr/share/doc/$pkgname/login1.md"
   install -Dm644 docs/systemd-sglogin-translation.md "$pkgdir/usr/share/doc/$pkgname/translation.md"
-  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
-}
-
-package_logind-compat-libelogind() {
-  pkgdesc='Artix libelogind 257.16 client ABI backed by SGLogin, with upstream NSS and SDK headers'
-  license=(GPL-3.0-only LGPL-2.1-or-later)
-  depends=(dbus glibc libgcc libcap 'libcap.so=2-64' 'libudev>=257')
-  provides=(libelogind 'libelogind.so=0-64' "liblogind=${_elogind_tag#v}")
-  conflicts=(libelogind)
-  cd logind-compat
   cp -a target/elogind/stage/usr "$pkgdir/"
   local notices="$pkgdir/usr/share/licenses/$pkgname"
   install -Dm644 LICENSE "$notices/GPL-3.0-only"

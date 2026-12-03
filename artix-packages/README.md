@@ -6,7 +6,7 @@ UPower. Use stock Niri with the maintained C libseat and stock Noctalia with
 stock Artix `sdbus-cpp` and explicit power commands. The client library matches
 the Artix libelogind 257.16 ABI; KDE and the full login1 daemon API are not covered.
 
-The packages are build- and fixture-tested, not approved for installed cutover.
+Build and fixture results do not authorize changes on an installed target.
 This profile keeps stock Artix polkit and its unmodified
 `/etc/polkit-1/rules.d/99-artix.rules`. That rule grants the ordinary login1
 poweroff, reboot and suspend actions independently of session activity. SGLogin
@@ -22,7 +22,7 @@ ships no duplicate rule; inhibitor checks and separate polkit actions still appl
 | `seat-services` | `seat-contextd-s6`, `seat-deviced-s6`, `seat-powerd-s6`; optional `greetd-seat0-s6` and `greetd-seat1-s6` |
 | `libseat` | Maintained C libseat with the seat-contextd backend; no seatd daemon |
 | `greetd` | `greetd-multiseatd`, based on upstream greetd with native context integration |
-| `logind-compat` | `logind-compat`, the power-only `loginctl`, and the separate `logind-compat-libelogind` output |
+| `logind-compat` | Scoped login1 daemon, power-only `loginctl`, and the Artix-compatible SDK and NSS module in one package |
 | `logind-compat-s6` | `logind` bundle membership and readiness service; provides `init-logind`, `init-elogind`, and `logind-s6` |
 | `s6-user-service-manager`, `dbus-s6-user`, `pipewire-s6-user`, `s6-frontend` | Existing independently selected user-service integration |
 | `weston-desktop-entry` | Optional managed Weston launcher entry |
@@ -32,13 +32,12 @@ This profile does not ship the retired `loginctl`, `sglogin-polkit`,
 compat package owns `/usr/bin/loginctl`, `logind-compat-s6` supplies the
 `logind` bundle membership, and stock Artix polkit needs no SGLogin patch.
 Do not run the old per-seat multiseatd processes or stock elogind alongside
-this profile. The separate
-SDK provides `libelogind`, `libelogind.so=0-64`, and `liblogind=257.16`, with
-matching headers, linker name, pkg-config file and upstream NSS module. It
-does not provide `libsystemd.so.0` or the stock elogind daemon. The separate
-scoped daemon advertises `elogind` to meet stock Artix NetworkManager's
-package dependency; this is based on the tested login1 calls, not on the
-client library ABI, and does not imply support for other daemon operations.
+this profile. `logind-compat` requires `sessiond`, `seat-contextd`, and
+`seat-powerd`. It provides `libelogind`, `libelogind.so=0-64`, and
+`liblogind=257.16`, with matching headers, linker name, pkg-config file and
+upstream NSS module. It does not provide `libsystemd.so.0` or the stock
+elogind daemon. Its `elogind` package provide meets stock Artix
+NetworkManager's dependency on login1; it does not imply a full daemon API.
 Stock Artix `sdbus-cpp` and the base-system clients bind directly to the
 hybrid `libelogind.so.0`; no replacement transport is needed. Installing the
 NSS file does not enable it in `nsswitch.conf`. Keep Artix `base` installed.
@@ -46,12 +45,15 @@ NSS file does not enable it in `nsswitch.conf`. Keep Artix `base` installed.
 ## Startup
 
 After infrastructure readiness, both greetd services wait for `seat-contextd`.
-`logind-compat` waits for `sessiond` and `seat-contextd`. There is no order
-between greetd and compatd. Start `seat-deviced` and `seat-powerd` concurrently,
-without a prerequisite on `seat-contextd`: their packages own its socket
-manifests and its readiness checks wait for them to listen. Enable the service
-for every installed manifest. A provider may take a little longer to process
-its first request; the socket probe does not perform a device or power action.
+`logind-compat` waits for `sessiond`, `seat-contextd`, and `seat-powerd`
+readiness. `seat-powerd` notifies s6 after it initializes and owns both native
+power D-Bus names; a listening control socket alone is insufficient. This
+prevents login1 from appearing before stock NetworkManager can acquire its
+sleep-delay inhibitor. There is no order between greetd and compatd. Start
+`seat-deviced` and `seat-powerd` concurrently, without a prerequisite on
+`seat-contextd`: their packages own its socket manifests and its readiness
+checks wait for them to listen. Enable the service for every installed manifest.
+Those socket probes do not perform a device or power action.
 
 The compatibility service package adds a `logind-seat-marker` oneshot after
 D-Bus and the runtime tmpfs, but before sessiond (and therefore before its
