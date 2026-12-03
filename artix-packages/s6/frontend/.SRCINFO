@@ -1,14 +1,14 @@
 pkgbase = s6-frontend
 	pkgdesc = A higher-level interface to the s6 ecosystem.
 	pkgver = 0.2.0.0
-	pkgrel = 4
+	pkgrel = 5
 	url = https://skarnet.org/software/s6-frontend
 	install = s6-frontend.install
 	arch = x86_64
 	license = ISC
 	makedepends = git
 	depends = s6
-	depends = s6-rc
+	depends = s6-rc>=0.8.0.2
 	depends = s6-linux-init
 	backup = etc/s6-frontend.conf
 	backup = etc/s6-user.conf
@@ -23,7 +23,7 @@ pkgbase = s6-frontend
 
 pkgname = s6-frontend
 	depends = s6
-	depends = s6-rc
+	depends = s6-rc>=0.8.0.2
 	depends = s6-linux-init
 	depends = libs6.so
 	depends = libs6rc.so

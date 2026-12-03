@@ -1,12 +1,12 @@
 # Maintainer: Dudemanguy <dudemanguy@artixlinux.org>
 pkgname=s6-frontend
 pkgver=0.2.0.0
-pkgrel=4
+pkgrel=5
 pkgdesc='A higher-level interface to the s6 ecosystem.'
 arch=('x86_64')
 url='https://skarnet.org/software/s6-frontend'
 license=('ISC')
-depends=('s6' 's6-rc' 's6-linux-init')
+depends=('s6' 's6-rc>=0.8.0.2' 's6-linux-init')
 makedepends=('git')
 backup=('etc/s6-frontend.conf' 'etc/s6-user.conf')
 install=s6-frontend.install

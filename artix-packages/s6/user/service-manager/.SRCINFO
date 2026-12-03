@@ -8,7 +8,7 @@ pkgbase = s6-user-service-manager
 	depends = coreutils
 	depends = findutils
 	depends = s6
-	depends = s6-rc>=0.7.0.0
+	depends = s6-rc>=0.8.0.2
 	provides = user-service-manager
 	conflicts = user-service-manager
 	source = user-service-manager

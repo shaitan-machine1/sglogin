@@ -7,7 +7,7 @@ url='https://github.com/shaitan-machine1/sglogin'
 license=(GPL-3.0-only)
 provides=(user-service-manager)
 conflicts=(user-service-manager)
-depends=(coreutils findutils s6 's6-rc>=0.7.0.0')
+depends=(coreutils findutils s6 's6-rc>=0.8.0.2')
 source=(user-service-manager)
 sha256sums=('SKIP')
 

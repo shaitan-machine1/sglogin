@@ -4,6 +4,7 @@
 import os
 from pathlib import Path
 import select
+import socket
 import subprocess
 import time
 
@@ -25,13 +26,15 @@ def await_condition(check, message):
 
 
 def run_manager(check):
-    rfd, wfd = os.pipe()
+    # Use the same transport as sessiond's credential-stage readiness FD.
+    ready, launcher = socket.socketpair()
+    rfd, wfd = ready.fileno(), launcher.fileno()
     with (HOME / 'manager.log').open('w+') as log:
         try:
             manager = subprocess.Popen([MANAGER, '--ready-fd', str(wfd)], pass_fds=(wfd,),
                                        stdout=log, stderr=log)
         finally:
-            os.close(wfd)
+            launcher.close()
         try:
             check(manager, rfd)
         except Exception:
@@ -39,7 +42,7 @@ def run_manager(check):
             print(log.read(), flush=True)
             raise
         finally:
-            os.close(rfd)
+            ready.close()
             if manager.poll() is None:
                 manager.terminate()
             manager.wait(timeout=6)
