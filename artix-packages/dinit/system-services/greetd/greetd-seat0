@@ -1,0 +1,8 @@
+type = process
+command = /usr/bin/greetd --config /etc/greetd/seat0.toml
+depends-on = login.target
+depends-on = seat-contextd
+depends-on = seat-deviced
+options = signal-process-only
+stop-timeout = 30
+log-type = buffer

@@ -1,0 +1,69 @@
+pkgbase = sglogin-system-services-dinit
+	pkgver = 0.1.0
+	pkgrel = 1
+	url = https://github.com/shaitan-machine1/sglogin
+	arch = any
+	license = GPL-3.0-only
+
+pkgname = sessiond-dinit
+	pkgdesc = dinit service for sessiond
+	depends = dbus-dinit
+	depends = dinit
+	depends = dinit-rc
+	depends = sessiond>=0.2.0-3
+
+pkgname = seat-contextd-dinit
+	pkgdesc = All-seat context authority dinit service with readiness notification
+	depends = dbus-dinit
+	depends = dinit
+	depends = dinit-rc
+	depends = seat-contextd
+
+pkgname = seat-deviced-dinit
+	pkgdesc = All-seat device broker and ACL dinit service
+	depends = dinit
+	depends = dinit-rc
+	depends = seat-deviced
+
+pkgname = seat-powerd-dinit
+	pkgdesc = Machine-wide native power and backlight dinit service with readiness notification
+	depends = dbus-dinit
+	depends = dinit
+	depends = dinit-rc
+	depends = seat-powerd>=0.1.0-4
+
+pkgname = logind-compat-dinit
+	pkgdesc = dinit logind target and scoped SGLogin login1 service
+	depends = coreutils
+	depends = dbus-dinit
+	depends = dinit
+	depends = dinit-rc
+	depends = logind-compat>=0.1.0-3
+	depends = seat-contextd-dinit
+	depends = seat-powerd-dinit
+	depends = sessiond-dinit
+	provides = init-logind
+	provides = init-elogind
+	provides = logind-dinit
+	conflicts = init-logind
+	conflicts = init-elogind
+	conflicts = logind-dinit
+
+pkgname = greetd-seat0-dinit
+	pkgdesc = Managed greetd seat0 VT7 controller dinit service
+	depends = dinit
+	depends = dinit-rc
+	depends = greetd-multiseatd
+	depends = seat-contextd-dinit
+	depends = seat-deviced-dinit
+	provides = init-greetd
+	conflicts = init-greetd
+	conflicts = init-sddm
+
+pkgname = greetd-seat1-dinit
+	pkgdesc = Additional non-VT managed greetd seat1 controller dinit service
+	depends = dinit
+	depends = dinit-rc
+	depends = greetd-multiseatd
+	depends = seat-contextd-dinit
+	depends = seat-deviced-dinit

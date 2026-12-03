@@ -27,7 +27,7 @@ done < tests/s6-cohort.lock
 cp "$recipes/LICENSE" "$work/recipes/"
 build="$work/recipes/s6/system-services"
 mkdir "$build"
-cp -a "$recipes/s6/system-services/PKGBUILD" "$recipes/s6/system-services/"*/ "$build/"
+cp -a s6/system-services/{PKGBUILD,sessiond,seat-contextd,seat-deviced,seat-powerd,logind-compat,greetd} "$build/"
 (cd "$build" && PKGDEST="$build" makepkg --cleanbuild --nodeps --noconfirm)
 for archive in "$build"/*.pkg.tar.zst; do
     bsdtar -xf "$archive" -C "$stage"

@@ -1,0 +1,4 @@
+type = internal
+# Start the packaged user bus if installed, and fail boot if it fails.
+depends-on.d = /usr/lib/dinit.d/user/boot.d
+waits-for.d = ./boot.d

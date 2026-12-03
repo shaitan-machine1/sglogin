@@ -1,0 +1,61 @@
+pkgbase=sglogin-system-services-dinit
+pkgname=(sessiond-dinit seat-contextd-dinit seat-deviced-dinit seat-powerd-dinit
+         logind-compat-dinit greetd-seat0-dinit greetd-seat1-dinit)
+pkgver=0.1.0
+pkgrel=1
+arch=(any)
+url='https://github.com/shaitan-machine1/sglogin'
+license=(GPL-3.0-only)
+
+_install_services() {
+  local component=$1; shift
+  local service
+  for service in "$@"; do
+    install -Dm644 "$startdir/$component/$service" "$pkgdir/etc/dinit.d/$service"
+  done
+  install -Dm644 "$startdir/../../LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
+package_sessiond-dinit() {
+  pkgdesc='dinit service for sessiond'
+  depends=(dbus-dinit dinit dinit-rc 'sessiond>=0.2.0-3')
+  _install_services sessiond sessiond
+}
+package_seat-contextd-dinit() {
+  pkgdesc='All-seat context authority dinit service with readiness notification'
+  depends=(dbus-dinit dinit dinit-rc seat-contextd)
+  _install_services seat-contextd seat-contextd
+}
+package_seat-deviced-dinit() {
+  pkgdesc='All-seat device broker and ACL dinit service'
+  depends=(dinit dinit-rc seat-deviced)
+  _install_services seat-deviced seat-deviced
+}
+package_seat-powerd-dinit() {
+  pkgdesc='Machine-wide native power and backlight dinit service with readiness notification'
+  depends=(dbus-dinit dinit dinit-rc 'seat-powerd>=0.1.0-4')
+  _install_services seat-powerd seat-powerd
+}
+package_logind-compat-dinit() {
+  pkgdesc='dinit logind target and scoped SGLogin login1 service'
+  depends=(coreutils dbus-dinit dinit dinit-rc 'logind-compat>=0.1.0-3'
+           seat-contextd-dinit seat-powerd-dinit sessiond-dinit)
+  provides=(init-logind init-elogind logind-dinit)
+  conflicts=(init-logind init-elogind logind-dinit)
+  _install_services logind-compat logind-compat logind-seat-marker logind
+  install -d "$pkgdir/etc/dinit.d/sessiond.d"
+  ln -s ../logind-seat-marker "$pkgdir/etc/dinit.d/sessiond.d/logind-seat-marker"
+  install -Dm755 "$startdir/../../s6/system-services/logind-compat/logind-seat-marker/prepare" \
+    "$pkgdir/usr/lib/sglogin/dinit/logind-seat-marker"
+}
+package_greetd-seat0-dinit() {
+  pkgdesc='Managed greetd seat0 VT7 controller dinit service'
+  depends=(dinit dinit-rc greetd-multiseatd seat-contextd-dinit seat-deviced-dinit)
+  provides=(init-greetd)
+  conflicts=(init-greetd init-sddm)
+  _install_services greetd greetd-seat0
+}
+package_greetd-seat1-dinit() {
+  pkgdesc='Additional non-VT managed greetd seat1 controller dinit service'
+  depends=(dinit dinit-rc greetd-multiseatd seat-contextd-dinit seat-deviced-dinit)
+  _install_services greetd greetd-seat1
+}

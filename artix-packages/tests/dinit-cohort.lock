@@ -1,0 +1,6 @@
+# repo  archive  SHA-256
+system dinit-base-0.22.1-1-x86_64.pkg.tar.zst cf643eea5d65f872e34310c6ac9856785d0eaee1256976dd70b6c988ab6a6635
+system dinit-rc-0.6.6-2-x86_64.pkg.tar.zst a567182e500086746d9fb60158b11b90f31f94a372c312d45e2716d17407f639
+system dbus-dinit-20250819-3-any.pkg.tar.zst d587bbf832df5e1a2fa482fb2b647eb6c5794af46bb3241ee9597fddb148d243
+system dbus-dinit-user-20250819-3-any.pkg.tar.zst 86e879709a5cd99da8ebf3b4f37eae12d547d71938cd7ebdca98282387eea257
+world networkmanager-dinit-20230912-2-any.pkg.tar.zst c335a3c80c0a0ddfb2c1c1cf870e948fb363a36412f576b8ef8bee004bb0e833

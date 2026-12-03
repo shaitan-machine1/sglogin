@@ -1,4 +1,4 @@
-# SGLogin packages for Artix/s6
+# SGLogin packages for Artix
 
 These recipes build independently installable session and seat components and a
 scoped login1 compatibility profile. Use stock Artix polkit, NetworkManager and
@@ -25,6 +25,8 @@ ships no duplicate rule; inhibitor checks and separate polkit actions still appl
 | `s6/user/service-manager` | `s6-user-service-manager` |
 | `s6/user/services/{dbus,pipewire}` | `dbus-s6-user`, `pipewire-s6-user` (PipeWire, PulseAudio compatibility and WirePlumber) |
 | `s6/frontend` | `s6-frontend` with the user configuration patch |
+| `dinit/system-services` | `sessiond-dinit`, `seat-contextd-dinit`, `seat-deviced-dinit`, `seat-powerd-dinit`, `logind-compat-dinit`, and optional `greetd-seat0-dinit` and `greetd-seat1-dinit` |
+| `dinit/user/service-manager` | `dinit-user-service-manager`; use stock Artix user-service packages |
 
 This profile does not ship the retired `loginctl`, `sglogin-polkit`,
 `lib-sglogin`, `init-logind-none`, or `sglogin-sdbus-cpp` recipes. The scoped
@@ -41,7 +43,14 @@ Stock Artix `sdbus-cpp` and the base-system clients bind directly to the
 hybrid `libelogind.so.0`; no replacement transport is needed. Installing the
 NSS file does not enable it in `nsswitch.conf`. Keep Artix `base` installed.
 
-## Startup
+## System startup
+
+Install the system service packages for the active init, not both sets. Choose
+exactly one `user-service-manager` provider for sessiond. It can be chosen
+independently of the system init; see [s6](s6/user/service-manager/README.md)
+and [dinit](dinit/user/service-manager/README.md) for user service setup.
+
+### s6
 
 After infrastructure readiness, both greetd services wait for `seat-contextd`.
 `logind-compat` waits for `sessiond`, `seat-contextd`, and `seat-powerd`
@@ -68,6 +77,33 @@ database or `/run/systemd/system` marker is created. UPower
 uses its stock root D-Bus activation and installed policy; do not add an
 unrestricted override rule. If Noctalia starts before login1 owns its name,
 it may miss lock/sleep integration until the shell is started again.
+
+### dinit
+
+Enable `logind` for the complete compatibility profile and enable the desired
+`greetd-seat0` and/or `greetd-seat1` service. The two greeters pull in
+`seat-deviced`, but if it is installed and no greeter is enabled, enable
+`seat-deviced` separately: `seat-contextd` waits for every installed provider
+socket. `logind` pulls in the ready compatd and its native prerequisites.
+The compat service package also adds the seat marker as a dependency of
+`sessiond`; `sessiond-dinit` works without the marker in a native-only setup.
+The processes log to dinit's buffers (`dinitctl catlog SERVICE`).
+
+**Before enabling stock `NetworkManager` with this profile**, add the following
+line to the target's `/etc/dinit.d/NetworkManager` service description:
+
+```text
+depends-on = logind
+```
+
+The stock Artix dinit definition currently lacks this dependency. This site
+change is needed even if both services are enabled: a mere `before` ordering
+would still allow NetworkManager to start if login1 fails. Verify that the
+line remains after upgrades of `networkmanager-dinit`. Do not modify the
+NetworkManager binary, and don't install stock `elogind-dinit` alongside
+`logind-compat-dinit`.
+
+### Both profiles
 
 The supplied greetd PAM stacks explicitly include `sessiond-session`, before
 Artix's ordinary session stack. For other selected entrypoints, arrange that
@@ -126,15 +162,19 @@ explicitly supplied checkout for that build, e.g. with `GIT_CONFIG_COUNT=1`,
 `GIT_CONFIG_VALUE_0` set to the exact HTTPS repository URL in the recipe. Use
 fresh build stages when changing this redirection.
 
-Run the pinned s6 graph test from `artix-packages` as a regular user:
+Run the pinned system graph tests from `artix-packages` as a regular user:
 
 ```sh
 tests/check-s6-graph.sh "$HOME/.cache/sglogin-artix-fixtures"
+tests/check-dinit-graph.sh "$HOME/.cache/sglogin-artix-fixtures"
 ```
 
-This verifies and extracts pinned Artix service archives, builds only the SGLogin
-s6 recipes, and tests the compiled graph. It starts no services and installs
-nothing. The `logind-compat` repository documents separate private-bus and
+These verify and extract pinned Artix service archives and build only the
+respective SGLogin service recipe. They don't install packages or start the
+system service graph. On Artix with bubblewrap, use
+`SGLOGIN_ROOT_RUNNER=sudo tests/check-dinit-user.sh /absolute/archive-cache`
+for a disposable dinit user-manager test with the stock Artix D-Bus service.
+Exit 77 indicates missing prerequisites, not a pass. The `logind-compat` repository documents separate private-bus and
 nested-Wayland fixtures accepting uninstalled package artifacts, including
 stock D-Bus policy, PAM/SSH/PTY login, polkit, NetworkManager, UPower and
 Niri/Noctalia with stock `sdbus-cpp`. Its zram fixture uses a diskless guest.

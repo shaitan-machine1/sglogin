@@ -1,0 +1,6 @@
+type = process
+command = /usr/bin/seat-deviced
+depends-on = udevd
+depends-on = local.target
+stop-timeout = 10
+log-type = buffer

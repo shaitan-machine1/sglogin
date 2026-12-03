@@ -1,0 +1,9 @@
+type = process
+command = /usr/bin/seat-powerd --ready-fd 3
+depends-on = dbus
+depends-on = udevd
+depends-on = local.target
+ready-notification = pipefd:3
+start-timeout = 15
+stop-timeout = 10
+log-type = buffer

@@ -1,0 +1,9 @@
+type = process
+command = /usr/bin/logind-compatd --ready-fd 3
+depends-on = dbus
+depends-on = sessiond
+depends-on = seat-contextd
+depends-on = seat-powerd
+ready-notification = pipefd:3
+start-timeout = 10
+log-type = buffer

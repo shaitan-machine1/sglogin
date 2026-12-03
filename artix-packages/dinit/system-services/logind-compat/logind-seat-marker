@@ -1,0 +1,4 @@
+type = scripted
+command = /usr/lib/sglogin/dinit/logind-seat-marker
+depends-on = dbus
+depends-on = local.target

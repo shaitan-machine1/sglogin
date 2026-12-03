@@ -1,0 +1,10 @@
+type = process
+# Keep these VTs disjoint from gettys and recovery terminals.
+command = /usr/bin/seat-contextd --vts 7,8,9,10,11 --ready-fd 3
+depends-on = dbus
+depends-on = udevd
+depends-on = local.target
+ready-notification = pipefd:3
+start-timeout = 25
+stop-timeout = 10
+log-type = buffer

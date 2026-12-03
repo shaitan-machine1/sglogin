@@ -1,0 +1,19 @@
+pkgname=dinit-user-service-manager
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Per-user dinit provider for the sessiond user-manager protocol'
+arch=(any)
+url='https://github.com/shaitan-machine1/sglogin'
+license=(GPL-3.0-only)
+provides=(user-service-manager)
+conflicts=(user-service-manager userspawn-dinit dinit-user-spawn turnstile-dinit)
+depends=(bash coreutils 'dinit-base>=0.22.1')
+optdepends=('dbus-dinit-user: user session bus' 'pipewire-pulse-dinit: PipeWire and PulseAudio compatibility'
+            'wireplumber-dinit: PipeWire session management')
+
+package() {
+  install -Dm755 "$startdir/user-service-manager" "$pkgdir/usr/libexec/user-service-manager"
+  install -Dm644 "$startdir/boot" "$pkgdir/usr/share/$pkgname/boot"
+  install -Dm644 "$startdir/README.md" "$pkgdir/usr/share/doc/$pkgname/README.md"
+  install -Dm644 "$startdir/../../../LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
