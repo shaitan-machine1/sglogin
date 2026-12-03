@@ -53,7 +53,7 @@ for srv in logind-compat-srv seat-contextd-srv sessiond-srv; do
     grep -q -- '--ready-fd 3' "$sv/$srv/run"
 done
 s6-rc-db -c "$work/compiled" list all > "$work/services"
-for srv in logind-compat-srv seat-contextd-srv seat-deviced-srv seat-powerd-srv sessiond-srv greetd-seat{0,1}-srv NetworkManager-srv; do
+for srv in logind-seat-marker logind-compat-srv seat-contextd-srv seat-deviced-srv seat-powerd-srv sessiond-srv greetd-seat{0,1}-srv NetworkManager-srv; do
     grep -Fxq -- "$srv" "$work/services"
 done
 for obsolete in elogind-srv multiseatd-seat0-srv multiseatd-seat1-srv; do
@@ -62,6 +62,10 @@ done
 [[ -e $sv/logind/contents.d/logind-compat-srv ]]
 [[ -e $sv/NetworkManager-srv/dependencies.d/logind ]]
 [[ -e $sv/logind-compat-srv/dependencies.d/sessiond-srv && -e $sv/logind-compat-srv/dependencies.d/seat-contextd-srv ]]
+grep -qx oneshot "$sv/logind-seat-marker/type"
+[[ -f $sv/sessiond-srv/dependencies.d/logind-seat-marker ]]
+[[ -f $sv/logind-seat-marker/dependencies.d/dbus-srv && -f $sv/logind-seat-marker/dependencies.d/mount-tmpfs ]]
+grep -Fq /run/systemd/seats "$sv/logind-seat-marker/prepare"
 for greetd in greetd-seat{0,1}-srv; do
     [[ -e $sv/$greetd/dependencies.d/seat-contextd-srv ]]
     ! grep -q -- 'loginctl' "$sv/$greetd/run" || exit 1

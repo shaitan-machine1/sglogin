@@ -1,0 +1,18 @@
+#!/bin/sh
+# The marker selects stock D-Bus's UID-wide seat policy. It grants no access.
+set -eu
+umask 022
+for path in /run /run/systemd /run/systemd/seats; do
+    if [ ! -e "$path" ] && [ ! -L "$path" ]; then
+        mkdir -- "$path" || [ -d "$path" ]
+    fi
+    if [ -L "$path" ] || [ ! -d "$path" ] || [ "$(stat -c %u -- "$path")" != 0 ]; then
+        echo "unsafe login1 runtime directory: $path" >&2
+        exit 1
+    fi
+    mode=$(stat -c %a -- "$path")
+    if [ "$((0$mode & 0022))" -ne 0 ]; then
+        echo "writable login1 runtime directory: $path" >&2
+        exit 1
+    fi
+done

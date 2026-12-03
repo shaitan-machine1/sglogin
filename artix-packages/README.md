@@ -2,8 +2,9 @@
 
 These recipes build independently installable session and seat components and a
 scoped login1 compatibility profile. Use stock Artix polkit, NetworkManager and
-UPower. Use upstream Niri with the maintained C libseat and upstream Noctalia
-with explicit power commands. KDE and the full elogind API are not covered.
+UPower. Use stock Niri with the maintained C libseat and stock Noctalia with
+stock Artix `sdbus-cpp` and explicit power commands. The client library matches
+the Artix libelogind 257.16 ABI; KDE and the full login1 daemon API are not covered.
 
 The packages are build- and fixture-tested, not approved for installed cutover.
 This profile keeps stock Artix polkit and its unmodified
@@ -23,19 +24,18 @@ ships no duplicate rule; inhibitor checks and separate polkit actions still appl
 | `greetd` | `greetd-multiseatd`, based on upstream greetd with native context integration |
 | `logind-compat` | `logind-compat`, the power-only `loginctl`, and the separate `logind-compat-libelogind` output |
 | `logind-compat-s6` | `logind` bundle membership and readiness service; provides `init-logind`, `init-elogind`, and `logind-s6` |
-| `sdbus-cpp` | `sglogin-sdbus-cpp`, upstream sdbus-c++ built with private sd-bus for Artix Noctalia; select it instead of stock `sdbus-cpp` |
 | `s6-user-service-manager`, `dbus-s6-user`, `pipewire-s6-user`, `s6-frontend` | Existing independently selected user-service integration |
 | `weston-desktop-entry` | Optional managed Weston launcher entry |
 
 Retired source recipes: native `loginctl`, `sglogin-polkit`, `lib-sglogin`, and
-`init-logind-none`. Do not run the old per-seat multiseatd processes or stock
-elogind alongside this profile. Stock polkit remains and the compatibility SDK
-only claims the libelogind capability of the supported cohort; it does not
-replace `libsystemd`. Stock Artix `sdbus-cpp` also imports ordinary `sd_bus_*`
-and `sd_event_*` from `libelogind.so.0`; it cannot load against the partial SDK.
-Use the packaged build of unmodified sdbus-c++ with a private static sd-bus
-implementation. It installs no systemd library, daemon or service and exports
-no `sd_*` symbols into Noctalia's loader namespace. Keep Artix `base` installed.
+`init-logind-none`, and `sglogin-sdbus-cpp`. Do not run the old per-seat
+multiseatd processes or stock elogind alongside this profile. The separate
+SDK provides `libelogind`, `libelogind.so=0-64`, and `liblogind=257.16`, with
+matching headers, linker name, pkg-config file and upstream NSS module. It
+does not provide `libsystemd.so.0` or advertise the stock elogind daemon.
+Stock Artix `sdbus-cpp` and the base-system clients bind directly to the
+hybrid `libelogind.so.0`; no replacement transport is needed. Installing the
+NSS file does not enable it in `nsswitch.conf`. Keep Artix `base` installed.
 
 ## Startup
 
@@ -47,9 +47,17 @@ manifests and its readiness checks wait for them to listen. Enable the service
 for every installed manifest. A provider may take a little longer to process
 its first request; the socket probe does not perform a device or power action.
 
-The compat service creates/verifies `/run/systemd/seats` before it notifies s6.
-Stock NetworkManager waits for the `logind` bundle, which includes that service.
-No systemd session database or `/run/systemd/system` marker is created. UPower
+The compatibility service package adds a `logind-seat-marker` oneshot after
+D-Bus and the runtime tmpfs, but before sessiond (and therefore before its
+first public seated session). Stock NetworkManager still waits for the
+`logind` bundle and compatd readiness. The marker `/run/systemd/seats`
+enables stock D-Bus's `at_console` lookup: it reads recorded seats for the
+requested UID locally, without sessiond or seat-contextd IPC or foreground
+activity checks. It applies on connection policy creation/reload, not per
+message. Early connections can retain their pre-marker policy until reloaded
+or reconnected. Session enumeration, PAM counting, credential snapshots and
+automatic user-bus selection also read local facts. No systemd session
+database or `/run/systemd/system` marker is created. UPower
 uses its stock root D-Bus activation and installed policy; do not add an
 unrestricted override rule. If Noctalia starts before login1 owns its name,
 it may miss lock/sleep integration until the shell is started again.
@@ -118,5 +126,14 @@ tests/check-s6-graph.sh "$HOME/.cache/sglogin-artix-fixtures"
 This verifies and extracts pinned Artix service archives, builds only the SGLogin
 s6 recipes, and tests the compiled graph. It starts no services and installs
 nothing. The `logind-compat` repository documents separate private-bus and
-nested-Wayland fixtures accepting uninstalled package artifacts. Build and
-nested output success are not physical login or hardware acceptance.
+nested-Wayland fixtures accepting uninstalled package artifacts, including
+stock D-Bus policy, PAM/SSH/PTY login, polkit, NetworkManager, UPower and
+Niri/Noctalia with stock `sdbus-cpp`. Its zram fixture uses a diskless guest.
+Build and nested output success are not physical login or hardware acceptance.
+
+For redistributing the SDK binary, retain the exact package recipe and supply
+the matching corresponding-source archive. After `makepkg --cleanbuild`, run
+`logind-compat/collect-source.sh /absolute/makepkg/src /absolute/new-source.tar.zst`
+as the build user. The archive carries the pinned elogind tag, hybrid source
+and patches, vendored Rust crates, recipe, and offline rebuild instructions.
+Keep the unmodified NSS and public SDK header notices with the distribution.

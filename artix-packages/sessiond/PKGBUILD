@@ -1,6 +1,6 @@
 pkgname=sessiond
 pkgver=0.2.0
-pkgrel=3
+pkgrel=4
 pkgdesc='Local session SDK, PAM modules and daemon-owned session lifecycle'
 arch=(x86_64)
 url='https://github.com/shaitan-machine1/sessiond'
@@ -9,7 +9,7 @@ provides=('session-manager' 'libsessiond.so')
 depends=(dbus gcc-libs glibc pam user-service-manager)
 makedepends=(cargo git rust)
 backup=('etc/sessiond.conf' 'etc/pam.d/sessiond-session' 'etc/pam.d/sessiond-user')
-_commit=d1478bb08be8f8c574ae4fa57d50141f906e5adb
+_commit=863701fda8f9f920907db3a5f11727ea879580ed
 source=("git+https://github.com/shaitan-machine1/sessiond.git#commit=$_commit")
 sha256sums=('SKIP')
 
@@ -51,5 +51,6 @@ package() {
     "$pkgdir/usr/share/dbus-1/system.d/org.SGLogin.Sessiond1.conf"
   install -Dm644 dist/dbus/org.SGLogin.Sessiond1.xml \
     "$pkgdir/usr/share/dbus-1/interfaces/org.SGLogin.Sessiond1.xml"
+  install -Dm644 docs/public-sessions.md "$pkgdir/usr/share/doc/$pkgname/public-sessions.md"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }
