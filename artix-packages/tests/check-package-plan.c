@@ -53,14 +53,15 @@ int main(int argc, char **argv) {
     }
     alpm_list_t *details = NULL;
     if (alpm_trans_prepare(handle, &details)) {
-        if (alpm_errno(handle) == ALPM_ERR_UNSATISFIED_DEPS) {
+        error = alpm_errno(handle);
+        if (error == ALPM_ERR_UNSATISFIED_DEPS) {
             for (alpm_list_t *p = details; p; p = p->next) {
                 alpm_depmissing_t *missing = p->data;
                 char *dep = alpm_dep_compute_string(missing->depend);
                 fprintf(stderr, "%s requires %s\n", missing->target, dep);
                 free(dep);
             }
-        } else if (alpm_errno(handle) == ALPM_ERR_CONFLICTING_DEPS) {
+        } else if (error == ALPM_ERR_CONFLICTING_DEPS) {
             for (alpm_list_t *p = details; p; p = p->next) {
                 alpm_conflict_t *conflict = p->data;
                 char *reason = alpm_dep_compute_string(conflict->reason);
@@ -69,7 +70,8 @@ int main(int argc, char **argv) {
                 free(reason);
             }
         }
-        fail(handle, "prepare transaction");
+        fprintf(stderr, "prepare transaction: %s\n", alpm_strerror(error));
+        return 1;
     }
     for (alpm_list_t *p = alpm_trans_get_remove(handle); p; p = p->next) {
         const char *name = alpm_pkg_get_name(p->data);

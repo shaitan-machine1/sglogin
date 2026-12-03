@@ -145,9 +145,15 @@ Before any target-specific cutover, inspect the complete archive closure with
 `pacman -U --print` and verify the archive signatures and pins. The optional
 `tests/check-package-plan.c` helper checks dependencies and package conflicts
 against the target's inventory without locking the database or committing an
-operation. Compile it with `cc -Wall -Wextra -Werror tests/check-package-plan.c
--lalpm -o /absolute/scratch/check-package-plan`. Pass it the complete set of
-absolute archive paths and repeat `--remove NAME` for each explicitly planned
-replacement (such as stock `libelogind` or the `init-logind-none` shim, if
-installed). Never remove `base`. This is not a file-conflict test or authority
-to install packages, change live services, or reboot.
+operation. Compile it with:
+
+```sh
+cc -Wall -Wextra -Werror tests/check-package-plan.c -lalpm -o /absolute/scratch/check-package-plan
+```
+
+Pass the complete set of absolute archive paths and repeat `--remove NAME`
+for each installed package the reviewed transaction will replace. On a
+stock setup with `init-logind-none` and stand-alone `loginctl`, that may mean
+`libelogind`, `init-logind-none`, and `loginctl`. Never remove `base`. This is
+not a file-conflict test or authority to install packages, change live
+services, or reboot.
