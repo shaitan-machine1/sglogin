@@ -137,3 +137,14 @@ the matching corresponding-source archive. After `makepkg --cleanbuild`, run
 as the build user. The archive carries the pinned elogind tag, hybrid source
 and patches, vendored Rust crates, recipe, and offline rebuild instructions.
 Keep the unmodified NSS and public SDK header notices with the distribution.
+
+Before any target-specific cutover, inspect the complete archive closure with
+`pacman -U --print` and verify the archive signatures and pins. The optional
+`tests/check-package-plan.c` helper checks dependencies and package conflicts
+against the target's inventory without locking the database or committing an
+operation. Compile it with `cc -Wall -Wextra -Werror tests/check-package-plan.c
+-lalpm -o /absolute/scratch/check-package-plan`. Pass it the complete set of
+absolute archive paths and repeat `--remove NAME` for each explicitly planned
+replacement (such as stock `libelogind` or the `init-logind-none` shim, if
+installed). Never remove `base`. This is not a file-conflict test or authority
+to install packages, change live services, or reboot.
