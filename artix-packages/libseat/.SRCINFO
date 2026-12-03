@@ -2,7 +2,7 @@ pkgbase = libseat
 	pkgdesc = C libseat with inherited connections and native SGLogin seat authority
 	pkgver = 0.9.3
 	pkgrel = 3
-	url = https://github.com/shaitan-machine1/seatd
+	url = https://github.com/shaitan-machine1/libseat
 	arch = x86_64
 	license = MIT
 	makedepends = git
@@ -14,7 +14,7 @@ pkgbase = libseat
 	provides = libseat.so
 	provides = seatd=0.9.3
 	conflicts = seatd
-	source = libseat::git+https://github.com/shaitan-machine1/seatd.git#commit=8a99129ba14f85c21c7c6316fa8073246b623fa8
+	source = libseat::git+https://github.com/shaitan-machine1/libseat.git#commit=8a99129ba14f85c21c7c6316fa8073246b623fa8
 	sha256sums = SKIP
 
 pkgname = libseat
