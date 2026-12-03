@@ -5,6 +5,14 @@ cd "$(dirname -- "${BASH_SOURCE[0]}")/.."
 recipes=$PWD
 cache=${1:?usage: check-dinit-graph.sh /absolute/archive-cache}
 [[ $cache == /* && $# == 1 && $EUID != 0 ]] || { echo 'Use an absolute cache path and run as a regular user.' >&2; exit 2; }
+[[ ${SGLOGIN_ROOT_RUNNER-} == sudo ]] && command -v bwrap >/dev/null || {
+    echo 'SKIP: bubblewrap and SGLOGIN_ROOT_RUNNER=sudo are required' >&2; exit 77;
+}
+sandbox=(sudo -n bwrap --unshare-pid --unshare-net --unshare-ipc --die-with-parent --new-session)
+if ! "${sandbox[@]}" --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib /lib64 /usr/bin/true; then
+    echo 'SKIP: disposable root namespaces unavailable' >&2
+    exit 77
+fi
 work=$(mktemp -d "${TMPDIR:-/tmp}/sglogin-dinit-graph.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 source tests/stage-dinit-cohort.sh
@@ -19,8 +27,18 @@ cp LICENSE "$src/"
 cp -a "$marker/prepare" "$src/$marker/"
 cp -a dinit/system-services/{PKGBUILD,sessiond,seat-contextd,seat-deviced,seat-powerd,logind-compat,greetd} "$build/"
 (cd "$build" && PKGDEST="$build" makepkg --cleanbuild --nodeps --noconfirm)
+# The checker stats command and log paths. Stand in for uninstalled SGLogin
+# payloads; no command from a service definition is executed here.
+for program in sessiond seat-contextd seat-deviced seat-powerd logind-compatd greetd NetworkManager; do
+    ln -s /usr/bin/true "$stage/usr/bin/$program"
+done
 check() {
-    "$stage/usr/bin/dinit-check" --system -d "$stage/etc/dinit.d" -d "$stage/usr/lib/dinit.d" "$@"
+    "${sandbox[@]}" --overlay-src /usr --overlay-src "$stage/usr" --ro-overlay /usr \
+        --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib /lib64 \
+        --dir /etc --ro-bind "$stage/etc/dinit.d" /etc/dinit.d \
+        --dir /run --dir /var/log/dinit --dev /dev --proc /proc \
+        --clearenv --setenv PATH /usr/bin --chdir / \
+        /usr/bin/dinit-check --system -d /etc/dinit.d -d /usr/lib/dinit.d "$@"
 }
 # The native session service may be installed and started without any login1 package.
 bsdtar -xf "$build/"sessiond-dinit-*.pkg.tar.zst -C "$stage"

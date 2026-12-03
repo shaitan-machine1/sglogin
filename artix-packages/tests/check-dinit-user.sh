@@ -34,7 +34,7 @@ printf '%s\n' 'root:x:0:' 'tester:x:1000:' > "$work/group"
     --ro-bind "$stage/usr/lib/dinit.d" /usr/lib/dinit.d --tmpfs /usr/local \
     --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib /lib64 --dev /dev --proc /proc \
     --dir /etc --ro-bind "$work/passwd" /etc/passwd --ro-bind "$work/group" /etc/group \
-    --ro-bind "$stage/etc/dinit.d/user" /etc/dinit.d/user \
+    --perms 0755 --dir /etc/dinit.d --ro-bind "$stage/etc/dinit.d/user" /etc/dinit.d/user \
     --tmpfs /home --tmpfs /run --tmpfs /tmp --clearenv --setenv PATH /usr/bin \
     --ro-bind "$recipes/dinit/user/service-manager/tests/lifecycle.py" /test.py --chdir / \
     /usr/bin/bash -ec '

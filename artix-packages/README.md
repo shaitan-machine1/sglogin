@@ -166,7 +166,7 @@ Run the pinned system graph tests from `artix-packages` as a regular user:
 
 ```sh
 tests/check-s6-graph.sh "$HOME/.cache/sglogin-artix-fixtures"
-tests/check-dinit-graph.sh "$HOME/.cache/sglogin-artix-fixtures"
+SGLOGIN_ROOT_RUNNER=sudo tests/check-dinit-graph.sh "$HOME/.cache/sglogin-artix-fixtures"
 ```
 
 These verify and extract pinned Artix service archives and build only the

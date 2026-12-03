@@ -21,11 +21,10 @@ boot=$services/boot
 if [[ ! -e $boot && ! -L $boot ]]; then
     (
         umask 077
-        mkdir -p -- "$services/boot.d"
+        mkdir -p -- "$services/boot.d" || exit
         set -o noclobber
-        cp_template=/usr/share/dinit-user-service-manager/boot
         # Only seed a missing boot file, even if a concurrent edit races us.
-        /usr/bin/cat -- "$cp_template" > "$boot"
+        /usr/bin/cat /usr/share/dinit-user-service-manager/boot > "$boot"
     ) || [[ -f $boot ]]
 fi
 
