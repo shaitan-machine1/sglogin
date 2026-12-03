@@ -35,6 +35,7 @@ pkgname = logind-compat
 	depends = seat-contextd
 	depends = sessiond
 	optdepends = seat-powerd: native power, inhibitors and backlights
+	provides = elogind
 	conflicts = elogind
 	conflicts = loginctl
 

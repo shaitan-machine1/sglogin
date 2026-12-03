@@ -32,7 +32,10 @@ Retired source recipes: native `loginctl`, `sglogin-polkit`, `lib-sglogin`, and
 multiseatd processes or stock elogind alongside this profile. The separate
 SDK provides `libelogind`, `libelogind.so=0-64`, and `liblogind=257.16`, with
 matching headers, linker name, pkg-config file and upstream NSS module. It
-does not provide `libsystemd.so.0` or advertise the stock elogind daemon.
+does not provide `libsystemd.so.0` or the stock elogind daemon. The separate
+scoped daemon advertises `elogind` to meet stock Artix NetworkManager's
+package dependency; this is based on the tested login1 calls, not on the
+client library ABI, and does not imply support for other daemon operations.
 Stock Artix `sdbus-cpp` and the base-system clients bind directly to the
 hybrid `libelogind.so.0`; no replacement transport is needed. Installing the
 NSS file does not enable it in `nsswitch.conf`. Keep Artix `base` installed.

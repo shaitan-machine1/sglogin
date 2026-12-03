@@ -45,6 +45,8 @@ package_logind-compat() {
   pkgdesc='Scoped login1 daemon and power-only loginctl for SGLogin'
   depends=(dbus glibc libgcc polkit seat-contextd sessiond)
   optdepends=('seat-powerd: native power, inhibitors and backlights')
+  # Stock Artix NetworkManager requires the tested login1 service, not only libelogind.
+  provides=(elogind)
   conflicts=(elogind loginctl)
   cd logind-compat
   install -Dm755 target/release/logind-compatd "$pkgdir/usr/bin/logind-compatd"
