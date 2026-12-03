@@ -49,6 +49,8 @@ Install the system service packages for the active init, not both sets. Choose
 exactly one `user-service-manager` provider for sessiond. It can be chosen
 independently of the system init; see [s6](s6/user/service-manager/README.md)
 and [dinit](dinit/user/service-manager/README.md) for user service setup.
+The s6 user manager requires s6-rc 0.8.0.2 or newer. Build the patched frontend
+against the same s6-rc ABI used on the target.
 
 ### s6
 
