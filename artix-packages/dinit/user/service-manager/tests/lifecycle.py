@@ -95,6 +95,6 @@ if __name__ == '__main__':
     delay.chmod(0o700)
     run_manager(delayed_boot)
 
-    slow.write_text('type = scripted\ncommand = /usr/bin/false\n')
+    slow.write_text('type = scripted\ncommand = /usr/bin/false\ndepends-on = dbus\n')
     run_manager(failed_boot)
     print('dinit user manager: stock user bus, boot readiness, failure, and teardown passed')

@@ -34,10 +34,9 @@ export DINIT_SOCKET_PATH=$socket
 # itself the tracked service master. No readiness FD reaches its services.
 exec {dinit_ready}> >(
     IFS= read -r -d '' -t 30 reported && [[ $reported == "$socket" ]] || exit 1
-    # A socket is ready well before the boot target settles. This command
-    # blocks for boot's startup result (including its required dependencies).
+    # Start boot once after socket readiness and block for its result.
     /usr/bin/timeout 30 /usr/bin/dinitctl --user --socket-path "$socket" start boot {session_ready}>&- || exit 1
     printf '\n' >&"$session_ready"
 )
 exec {session_ready}>&-
-exec /usr/bin/dinit --user --socket-path "$socket" --ready-fd "$dinit_ready" boot
+exec /usr/bin/dinit --user --socket-path "$socket" --ready-fd "$dinit_ready" sglogin-user-manager

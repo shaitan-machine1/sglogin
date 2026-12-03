@@ -24,7 +24,7 @@ src=$work/recipes
 build=$src/dinit/user/service-manager
 mkdir -p "$build"
 cp LICENSE "$src/"
-cp -a dinit/user/service-manager/{PKGBUILD,user-service-manager,boot,README.md} "$build/"
+cp -a dinit/user/service-manager/{PKGBUILD,user-service-manager,boot,sglogin-user-manager,README.md} "$build/"
 (cd "$build" && PKGDEST="$build" makepkg --cleanbuild --nodeps --noconfirm)
 bsdtar -xf "$build/"dinit-user-service-manager-*.pkg.tar.zst -C "$stage"
 

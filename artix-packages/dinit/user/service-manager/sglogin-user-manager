@@ -1,0 +1,2 @@
+# Keeps dinit available while the sessiond readiness helper starts boot.
+type = internal

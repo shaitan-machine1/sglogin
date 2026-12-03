@@ -34,7 +34,7 @@ for program in sessiond seat-contextd seat-deviced seat-powerd logind-compatd gr
 done
 check() {
     "${sandbox[@]}" --overlay-src /usr --overlay-src "$stage/usr" --ro-overlay /usr \
-        --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib /lib64 \
+        --symlink usr/bin /bin --symlink usr/bin /sbin --symlink usr/lib /lib --symlink usr/lib /lib64 \
         --dir /etc --ro-bind "$stage/etc/dinit.d" /etc/dinit.d \
         --dir /run --dir /var/log/dinit --dev /dev --proc /proc \
         --clearenv --setenv PATH /usr/bin --chdir / \

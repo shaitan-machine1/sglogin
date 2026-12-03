@@ -14,6 +14,7 @@ optdepends=('dbus-dinit-user: user session bus' 'pipewire-pulse-dinit: PipeWire 
 package() {
   install -Dm755 "$startdir/user-service-manager" "$pkgdir/usr/libexec/user-service-manager"
   install -Dm644 "$startdir/boot" "$pkgdir/usr/share/$pkgname/boot"
+  install -Dm644 "$startdir/sglogin-user-manager" "$pkgdir/usr/lib/dinit.d/user/sglogin-user-manager"
   install -Dm644 "$startdir/README.md" "$pkgdir/usr/share/doc/$pkgname/README.md"
   install -Dm644 "$startdir/../../../LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }
