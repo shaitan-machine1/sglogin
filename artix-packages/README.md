@@ -27,9 +27,12 @@ ships no duplicate rule; inhibitor checks and separate polkit actions still appl
 | `s6-user-service-manager`, `dbus-s6-user`, `pipewire-s6-user`, `s6-frontend` | Existing independently selected user-service integration |
 | `weston-desktop-entry` | Optional managed Weston launcher entry |
 
-Retired source recipes: native `loginctl`, `sglogin-polkit`, `lib-sglogin`, and
-`init-logind-none`, and `sglogin-sdbus-cpp`. Do not run the old per-seat
-multiseatd processes or stock elogind alongside this profile. The separate
+This profile does not ship the retired `loginctl`, `sglogin-polkit`,
+`lib-sglogin`, `init-logind-none`, or `sglogin-sdbus-cpp` recipes. The scoped
+compat package owns `/usr/bin/loginctl`, `logind-compat-s6` supplies the
+`logind` bundle membership, and stock Artix polkit needs no SGLogin patch.
+Do not run the old per-seat multiseatd processes or stock elogind alongside
+this profile. The separate
 SDK provides `libelogind`, `libelogind.so=0-64`, and `liblogind=257.16`, with
 matching headers, linker name, pkg-config file and upstream NSS module. It
 does not provide `libsystemd.so.0` or the stock elogind daemon. The separate
