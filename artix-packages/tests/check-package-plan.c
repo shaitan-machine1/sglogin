@@ -60,6 +60,14 @@ int main(int argc, char **argv) {
                 fprintf(stderr, "%s requires %s\n", missing->target, dep);
                 free(dep);
             }
+        } else if (alpm_errno(handle) == ALPM_ERR_CONFLICTING_DEPS) {
+            for (alpm_list_t *p = details; p; p = p->next) {
+                alpm_conflict_t *conflict = p->data;
+                char *reason = alpm_dep_compute_string(conflict->reason);
+                fprintf(stderr, "%s conflicts with %s (%s)\n", alpm_pkg_get_name(conflict->package1),
+                        alpm_pkg_get_name(conflict->package2), reason);
+                free(reason);
+            }
         }
         fail(handle, "prepare transaction");
     }
