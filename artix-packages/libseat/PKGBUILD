@@ -1,15 +1,15 @@
 pkgname=libseat
 pkgver=0.9.3
-pkgrel=3
+pkgrel=4
 pkgdesc='C libseat with inherited connections and native SGLogin seat authority'
 arch=(x86_64)
 url='https://github.com/shaitan-machine1/libseat'
 license=(MIT)
 provides=('libseat.so' 'seatd=0.9.3')
 conflicts=('seatd')
-depends=(glibc dbus seat-contextd)
+depends=(glibc dbus 'seat-contextd>=0.1.0-5')
 makedepends=(git meson ninja)
-_commit=8a99129ba14f85c21c7c6316fa8073246b623fa8
+_commit=76d714b11fb143a42bb019d00f237368352cdb1a
 source=("libseat::git+https://github.com/shaitan-machine1/libseat.git#commit=$_commit")
 sha256sums=('SKIP')
 

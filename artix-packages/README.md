@@ -28,6 +28,15 @@ ships no duplicate rule; inhibitor checks and separate polkit actions still appl
 | `dinit/system-services` | `sessiond-dinit`, `seat-contextd-dinit`, `seat-deviced-dinit`, `seat-powerd-dinit`, `logind-compat-dinit`, and optional `greetd-seat0-dinit` and `greetd-seat1-dinit` |
 | `dinit/user/service-manager` | `dinit-user-service-manager`; use stock Artix user-service packages |
 
+Build the three `multiseatd` outputs from the same recipe revision. The
+FD-backed `OpenService` API and the provider control protocol changed together.
+Use the pinned greetd and libseat revisions from this cohort and build libseat
+against the matching context SDK. See the [seat service provider contract][provider]
+and [greeter seat contract][greeter] for FD ownership and cleanup.
+
+[provider]: https://github.com/shaitan-machine1/multiseatd/blob/master/docs/seat-service-provider-contract.md
+[greeter]: https://github.com/shaitan-machine1/multiseatd/blob/master/docs/greeter-seat-contract.md
+
 This profile does not ship the retired `loginctl`, `sglogin-polkit`,
 `lib-sglogin`, `init-logind-none`, or `sglogin-sdbus-cpp` recipes. The scoped
 compat package owns `/usr/bin/loginctl`, `logind-compat-s6` supplies the

@@ -1,12 +1,12 @@
 pkgbase=multiseatd
 pkgname=(seat-contextd seat-deviced seat-powerd)
 pkgver=0.1.0
-pkgrel=4
+pkgrel=5
 arch=(x86_64)
 url='https://github.com/shaitan-machine1/multiseatd'
 license=(GPL-3.0-only MIT)
 makedepends=(cargo git rust acl dbus udev)
-_commit=e8fbcb4e889008268ea1050024e428b6667e6901
+_commit=0c7e09d3d07fc02caa203a5a8ea0e4029a6f3718
 source=("git+https://github.com/shaitan-machine1/multiseatd.git#commit=$_commit")
 sha256sums=('SKIP')
 
@@ -25,13 +25,15 @@ package_seat-contextd() {
   install -Dm644 seat-contextd/dist/dbus/org.SGLogin.SeatContextd.conf "$pkgdir/usr/share/dbus-1/system.d/org.SGLogin.SeatContextd.conf"
   install -Dm644 seat-contextd/crates/lib-seat-context/dbus/org.SGLogin.SeatContextd.Manager.xml "$pkgdir/usr/share/dbus-1/interfaces/org.SGLogin.SeatContextd.Manager.xml"
   make -C seat-contextd sdk PREFIX=/usr LIBDIR=/usr/lib DESTDIR="$pkgdir"
+  readelf -d "$pkgdir/usr/lib/libseat_context.so" | grep 'SONAME' | grep -F '[libseat_context.so]'
+  install -Dm644 seat-contextd/docs/API.md "$pkgdir/usr/share/doc/seat-contextd/docs/API.md"
   install -Dm644 seat-contextd/README.md "$pkgdir/usr/share/doc/seat-contextd/README.md"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }
 
 package_seat-deviced() {
   pkgdesc='Brokered seat devices and direct device ACL management'
-  depends=(acl gcc-libs glibc seat-contextd udev)
+  depends=(acl gcc-libs glibc "seat-contextd=$pkgver-$pkgrel" udev)
   cd multiseatd
   install -Dm755 target/release/seat-deviced "$pkgdir/usr/bin/seat-deviced"
   install -Dm644 seat-deviced/dist/manifest/seat-deviced "$pkgdir/etc/seat-contextd/manifest/seat-deviced"
@@ -44,7 +46,7 @@ package_seat-deviced() {
 
 package_seat-powerd() {
   pkgdesc='Native seat power coordination, inhibitors and kernel backlights'
-  depends=(dbus gcc-libs glibc seat-contextd udev)
+  depends=(dbus gcc-libs glibc "seat-contextd=$pkgver-$pkgrel" udev)
   provides=('libseat_power.so')
   cd multiseatd
   install -Dm755 target/release/seat-powerd "$pkgdir/usr/bin/seat-powerd"
@@ -52,6 +54,7 @@ package_seat-powerd() {
   install -Dm644 seat-powerd/dist/dbus/org.SGLogin.SeatPowerd.conf "$pkgdir/usr/share/dbus-1/system.d/org.SGLogin.SeatPowerd.conf"
   install -Dm644 seat-powerd/crates/lib-seat-power/dbus/org.SGLogin.SeatPowerd.xml "$pkgdir/usr/share/dbus-1/interfaces/org.SGLogin.SeatPowerd.xml"
   make -C seat-powerd sdk PREFIX=/usr LIBDIR=/usr/lib DESTDIR="$pkgdir"
+  readelf -d "$pkgdir/usr/lib/libseat_power.so" | grep 'SONAME' | grep -F '[libseat_power.so]'
   install -Dm644 seat-powerd/README.md "$pkgdir/usr/share/doc/seat-powerd/README.md"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }
