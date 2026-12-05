@@ -1,313 +1,219 @@
-
 # SGLogin
 
-SGLogin is a login suite - a collection of independent programs that handle seats, sessions, and in future - power management and polkit. It is an alternative to [Systemd-logind][logind], [Elogind][elogind], Seatd, [Turnstile][turnstile].
+SGLogin is a login suite - a collection of mostly independent programs that manage seats, sessions, power. It is an alternative to [Systemd-logind][logind], [Elogind], [Seatd], [Turnstile].
 
 There currently are no community chats. If you want to discuss anything related to the project, use [Github Discussions](https://github.com/shaitan-machine1/sglogin/discussions).
 
 ## Installation
 
-See the [Artix Linux / s6 installation guide](INSTALL.md) for a single-seat setup.
+See the [Artix Linux installation guide](INSTALL.md) for a single-seat setup. You can choose s6 or dinit as your user service manager, it doesn't have to match with your init system. It is **mostly** a drop-in replacement for Elogind, see [Logind compatibility](#logind-compatibility)
 
 ## Repo list
 | Repository | Description |
 | --- | --- |
 | [SGLogin][sglogin] | This overview and [Artix Linux packages](artix-packages/README.md). |
-| [Multiseatd][multiseatd] | Seat manager. |
-| [Sessiond][sessiond] | Session manager. |
-| [Loginctl][loginctl] | SGLogin's CLI interface. |
-| [Libseat fork][seatd] | C libseat with inherited-FD support and Multiseatd backend. |
-| [greetd fork][greetd] | Display-manager integration with Multiseat. |
+| [Multiseatd] | Seat manager - [Seat-contextd], [Seat-deviced], [Seat-powerd] |
+| [Sessiond] | Session manager. |
+| [Libseat fork][libseat-fork] | C libseat with Multiseatd backend. |
+| [Greetd fork][greetd-fork] | Display manager / Greeter with [Seat-contextd] integration |
+| [Logind-compat] | [Elogind]-based compatibility layer |
 
 # Why does this project exist?
-There are 2 kinds of tight coupling that SGLogin removes:
-- Session manager and service manager
--  Session manager and seat manager
 
-Removing them, allows SGLogin to solve real problems of desktop Linux.
+1. Combine the best traits of [Elogind], [Seatd], [Turnstile],
+2. Make a better desktop than all of them,
+3. Make software that depends on systemd work on non-systemd distros.
 
-## Session manager and service manager coupling
+## 1. Combine the best traits of [Elogind], [Seatd], [Turnstile]
 
-### 1. Choosing a user service manager
-Systemd-logind spawns `systemd --user` as its user service manager, depending on systemd. Elogind doesn't, and as a consequence, doesn't spawn user service manager.
+### Best traits of [Logind]/[Elogind]
 
-SGLogin [Sessiond][sessiond] supports any service manager, similar to [Turnstile][turnstile]. Explanation is [here](#how-can-sessiond-support-different-service-managers)
+Like Elogind, the suite does not depend on systemd. And like both of them, SGLogin's components provide these features:
 
-### 2. Giving desktop services the right lifetime
-A desktop environment is several services: a compositor, panels, settings services, and so on. Something needs to start, stop, and supervise them.
+[Sessiond]:
+- tracks sessions
+- scopes its processes into cgroups
+- reliably ends sessions.
 
-Desktop environments traditionally handled this themselves. Today, they can use `systemd --user` instead. Using a service manager makes sense, but a user service manager is shared by all of that user's logins. It's good that DEs don't have to maintain a service supervisor, but that introduces new problems. The core problem is that it messes up lifetimes of session and user service manager.
+[Seat-deviced]:
+- supports multiseat setup
+- knows about udev rules
+- handles ACL for direct-access devices.
 
-Here's the schema of that:
+[Seat-powerd] handles power cycles and inhibitors
+
+### Best traits of Seatd / Libseat
+
+Like [Seatd], [Seat-deviced] brokers devices, and talks to clients over seatd-compatible connection.
+
+Clients talk to [Seat-deviced] over libseat, so any compositor that supports libseat will work. All you need is to use SGLogin's [Libseat fork][libseat-fork].
+
+### Best traits of Turnstile
+
+[Sessiond] can spawn any user service manager(`s6`, `dinit --user`, etc.), similar to [Turnstile]'s service manager backend.
+
+### Best traits of Seatd+Turnstile
+
+Like [Seatd]/[Turnstile], [Seat-contextd]/[Seat-deviced]/[Sessiond] don't overlap in their functionalities.
+
+It is tempting to conflate **login session** and **seat session** like Logind does [here](https://www.freedesktop.org/software/systemd/man/250/sd-login.html). Both [Turnstile] and [Seatd] do handle sessions, but those are different ones:
+
+- A **login session** associates a user login with the processes started from it. You log in, every process you start from there belongs to your login session. [Turnstile] (partially) and [Sessiond] handle that.
+- A **seat session** associates a client with a seat. After you start your login session, you start a compositor that connects to a device broker - this is where a **seat session** between compositor and device broker starts. [Seatd] and [Seat-deviced] provide that.
+
+To avoid confusion, SGLogin calls seat session **seat context**.
+
+---
+
+Why is it bad to conflate seat context and login session?
+
+[Logind] conflates them, and that's why if a login session is started on a seat, it gives **ALL** processes inside that session an implicit access to certain features:
+- First process that calls `TakeControl` becomes session leader, and is able to access device broker with `TakeDevice`.
+- Every process can access power management - e.g. `Suspend`, `Shutdown`, `Reboot`.
+
+This is not a fine-grained access where only expected processes get access to device/power management.
+
+## 2. Make a better desktop than all of them
+
+I will use the terms:
+
+**Desktop session**, aka **graphical session** - not a login session or a seat context. A desktop session is a running instance of a desktop environment or standalone compositor, spanning its lifetime from startup to termination.
+
+**Desktop launcher** - the program invoked by the `Exec` field of a desktop entry to launch a desktop session. Desktop entries are stored in `/usr/share/wayland-sessions/`. For KDE, desktop launcher is `/usr/bin/startplasma-wayland`.
+
+**Display manager**, aka **greeter** - a privileged program that shows login prompt on a seat's display, authenticates user, chooses desktop entry and launches desktop session.
+
+### Explicit seat access for desktop session
+
+- Logind gives seat access based on login session, meaning "All processes in a login session that was started on a seat can access seat".
+- Seatd gives access based on UID, meaning "All processes with UID who can open seatd socket, can access seat".
+
+I don't like either of these approaches. I think that if display manager is the one that launches desktop, it should also provide seat access, and provide it only to **that desktop's services**, not to all processes of that user, and not to all processes of that login session.
+
+Display manager should be in control of desktops that it launched. At any moment it should be able to pause desktop, show login prompt, log another user in, return back to original desktop. Display manager should decide which desktop gets seat access.
+
+[Seat-contextd] is built specifically for that. It expects privileged display manager to open seat context, receive context authority FD, and pass it to an unprivileged desktop. [Seat-contextd] manages seat contexts and seat services, it does not provide any seat services by itself, like device management. (todo: refer to multiseatd/docs/)
+
+Actual service providers are:
+- [Seat-deviced] - seatd-like device broker
+- [Seat-powerd] - power cycles/inhibitors manager.
+
+After desktop launcher receives `authority FD`, we expect desktop to use this authority to open actual connections with service providers.
+
+### Downside and upside of explicitness
+
+Downside of this approach is, as explained above, that it needs a significant display manager integration, and optional desktop integration.
+
+**Is desktop integration mandatory?** No, if your desktop's compositor already supports libseat, it will just work, all you need is SGLogin's [Libseat fork][libseat-fork].
+
+**How will power management work without desktop integration?** Using [Logind compatibility layer](#logind-compatibility).
+
+**Why do we need desktop integration at all?** Because [Seat-contextd] provides an authority to open connections, not already open connections to device or power manager. Your desktop launcher opens connections that it needs.
+
+**Why not just provide 1 connection?** Because some of your desktop services may need device access(typically compositor), some may need power access(typically shell).
+
+---
+
+**[Seat-contextd] does NOT require DE integration.** This might sound contradictory, but we only need integration with desktop launcher, not DE itself. Desktop launcher doesn't have to part of DE. It would be wrong to put that complexity on a shell or a compositor or DE itself. I think desktop launcher is the right place to do it.
+
+Desktop environments usually have their own service manager, but we can get rid of them. DE devs don't like it anyway. Gnome already ditched it and now [runs its DE services inside `systemd --user`](https://blogs.gnome.org/adrianvovk/2025/06/10/gnome-systemd-dependencies/).
+
+Instead we want to move them back into session where they belong,  and use an actual service manager(aka init system, like `s6` or `dinit`) as a desktop launcher. This is **desktop session service manager**, as opposed to **user service manager**.
+
+A service manager makes it easy to setup desktop services that will/won't receive authority to open seat connections. Suppose you use s6-svscan, your service scripts can decide whether to drop authority or keep it.
+
+Or better yet, your service script can open a specific connection that this service requires, then close authority, and make service inherit the connection:
+
 ```text
 User
-├── systemd --user                          [shared between logins]
-│   ├── Shared background services(ssh-agent)
-│   ├── Compositor service     ◄───────┐
-│   ├── Desktop shell service  ◄───────┤
-│   ├── Settings services      ◄───────┤
-│   └── PipeWire service               │
-│                                      │ requests desktop startup
-└── Display manager(greetd / SDDM)     │
-    └── Desktop launcher(startplasma)──┘
-```
-
-Problems with that:
-1. User service manager is one for all your sessions. So you cannot run 2 same-user same-desktop different-seat sessions at the same time.
-2. DE has to manually start those services(1 call to start the whole target, but still manual), and thus, depend on systemd. Why can't it autostart when you login? Because they would start on every login, be it graphical or not. And you don't want compositor to start when you connect with SSH.
-3. DE launcher has to do a bunch of mumbo-jumbo with setting those services' environments(because user services don't inherit session environment), clearing previous launches data(because previous launches were for different sessions), etc.
-
-This all means maintaining unnecessary code for DE. Instead, SGLogin makes this approach possible:
-```text
-User
-├── User service manager(s6-svscan)              [shared between logins]
-│   └── Background services(ssh-agent)
-│
-└── greetd / SDDM
-    └── Selected desktop entry
-        └── Session service manager(s6-svscan)   [one per login]
-            ├── Compositor
-            ├── Desktop shell
-            ├── Settings services
-            └── PipeWire
-```
-All the services are actually inside of the session, and that's why they can:
-- Inherit env from session manager and display manager(greetd/SDDM) automatically.
-- Access seat devices(keyboard, mouse, GPU).
-- Startup automatically on login of that specific desktop, because session service manager itself responsible for their startup and supervision. Different DEs have different service manager configurations.
-
-## Seats and sessions coupling
-SGLogin's Multiseatd uses Seatd/Libseat compatible connection. First of all, by tight coupling seats and sessions I mean this:
-
-If you ask both Seatd/Libseat and Logind "Who can get access to a keyboard?"
-- Seatd/Libseat: a client who holds a libseat connection.
-- Logind: A client who started a graphical SESSION, and called [TakeControl][login1] from that SESSION. Only 1 process per graphical session can call TakeControl.
-
-This model is the fundamental problem with Logind, and that's why it has to handle sessions and seats inside one daemon. Seatd/Libseat have much simpler model, and doesn't depend on sessions.
-
-SGLogin introduces a [small upgrade](#1-seatd-connection-inheritance) on upstream Seatd/Libseat. But event with that, it still doesn't solve problem #3.
-
-### 3. Letting several desktop services use the device broker
-
-Back to problem #2 - in fact, any desktop executable can be session service manager under the hood, even if you have systemd as your init system. The real problem is that many desktop services need seat access. Nor Logind, nor inherited Seatd connection can solve this.
-
-To actually have a proper lifetime and seat access like in problem #2 solution, you have to move services like audio(e.g. Pipewire) under session service manager, and make it access seat. And for that to work, you have to give Pipewire and Compositor a connection to seat broker.
-
-SGLogin's Multiseatd gives your authority to your desktop - an authority to create new connections:
-
-#### Context authority schema
-```text
-User
-├── User service manager                         [shared between logins]
-│   └── ssh-agent, other shared services
-│
-└── greetd / SDDM
-    │   Receives authority from multiseatd to create device connections
+└── greetd
+    │   Receives authority from seat-contextd
     │   Passes that authority down
     ▼
     Selected desktop entry
-    └── Session service manager (s6-svscan)       [one per login]
+    └── Session service manager (e.g. s6-svscan)
         │
-        ├── with-seat ──── new connection ────► Compositor
-        ├── with-seat ──── new connection ────► PipeWire
+        ├─ with-device ─ new connection ───► Compositor
+        ├── with-power ─ new connection  ──► Desktop shell
         │
-        ├── without-seat ── no authority  ───► Settings services
-        └── without-seat ── no authority  ───► Desktop shell
+        └── without-seat ── no authority  ───► Settings services
 
-        with-seat:    creates a connection, starts service
+        with-device: creates a seat-deviced connection, starts a service, service inherits the connection
+        with-power : creates a seat-powerd  connection, starts a service, service inherits the connection
+        
         without-seat: drops authority, starts service without a connection
 ```
 
-Pipewire doesn't support libseat yet, it accesses audio devices directly, so the only immediate benefit from this, is proper lifetime. After Pipewire will support it, only services with access to seat will be able to access audio devices, which is better.
+Compositor receives an already open [seat-deviced] connection, and talks over [libseat][libseat-fork], as if it talks to normal [seatd]. Shell receives a [seat-powerd] connection, and uses seat-powerd's library to talk to it.
 
-Refer to multiseatd section
+## 3. Make software that depends on systemd work on non-systemd distros
 
+Previously I mentioned that DEs are moving their services into `systemd --user`. I agree that service management shouldn't be a DE's job, but desktop **SESSION** services definitely shouldn't run in **USER** service manager.
 
-# SGLogin `Multiseatd`
+I think they should stay in the session, but DEs should rely on normal service managers, not their own ones. Moving desktop session services into user service manager is bad for users and DE developers, because:
+1. User service manager is one for all same-user sessions. You cannot log in to your account on 2 seats and launch the same desktop at the same time.
+2. DE devs have to maintain code that asks systemd to start/stop services, do some weird schlongabonga with env(because it doesn't inherit session env), clearing past fails, etc. [KDE example](https://invent.kde.org/plasma/plasma-workspace/-/blob/master/startkde/startplasma.cpp)
+3. DE has to depend on systemd, e.g. [Gnome systemd dependency](https://blogs.gnome.org/adrianvovk/2025/06/10/gnome-systemd-dependencies)
 
-[Multiseatd][multiseatd] is a daemon that is responsible for seat brokering. For device brokering, it exposes seatd-compatible connections, and lets you use normal(almost) libseat connection for that.
+This is what I'm working on right now. I'm going to test session service manager with KDE, since it already works on non-systemd distros. Then I'm running Gnome under session service manager.
 
-A seat is a collection of devices used together: displays, keyboards, mice and other peripherals. A compositor and maybe other desktop services need a way to access those devices.
+There is actually more work than just running services in a session, and that's what I'm planning to do:
+- Kwin and Mutter don't support normal libseat. This needs to be added.
+- Gnome depends on systemd user DB. Idk yet what I'll do with it
+- KDE and Gnome depend on [Logind] power features. They can stay on a [Logind compatibility layer](#logind-compatibility) or use native lib-seat-power([seat-powerd]'s library). Either approach is good in short-term.
 
-## Multiseatd depends on 2 new concepts
+# Logind compatibility
 
-### 1. Seatd connection inheritance
+SGLogin provides [Logind-compat] - a compatibility layer based on [Elogind], it provides systemd libraries and partial Login1 D-Bus compatibility. Software that is proven to work:
+- Polkit
+- Network Manager
+- Upower
+- Niri
+- Noctalia
 
-Seatd normally exposes a socket. Compositor calls libseat, and libseat opens that socket, and gets access to devices.
+# OS portability
 
-Problem with this, is that unprivileged compositor must have file permission to open it. And permissions in Unix-like OS are for users, not for individual processes acting as the same user.
+Every SGLogin component is Linux-specific:
+- [Seat-contextd] uses VT and assumes Linux
+- [Seat-deviced] resolves seat-device mappings in udev, assumes Linux-specific device FD revoking
+- [Seat-powerd] knows about Linux-specific screen brightness controls
+- [Sessiond] uses cgroups for scoping sessions.
 
-So I propose a workflow like this:
-1. Seatd socket is only accessible by root, no one else can open it.
-2. Greeter is running as root, it connects to Seatd socket.
-3. Greeter spawns unprivileged compositor and compositor inherits that connection.
-4. Libseat connects to an already open Seatd socket.
+There probably are even more linux-dependencies.
 
-No other unprivileged process can access Seatd socket or this connection. This inheritance allows seat access to be completely decoupled from sessions.
+However, I designed the interfaces of SGLogin components to not be Linux-specific. Changing each component to support any Unix-like OS should be possible. I want to support other Unix-like OSes, but not yet ready to actually do it.
 
-### 2. Seat context
+# Future plans
 
-With [connection inheritance](#1-seatd-connection-inheritance) alone, you can only inherit 1 connection, ideally you would want to have many connections for each desktop service. 1 inherited connection is not enough for this.
+- Run KDE in a session service manager
+- Make Gnome work on non-systemd distros
+- Make [seat-powerd] a full replacement to [Upower]
+- Maybe support Runit and Openrc as user service managers
+- Maybe support other Unix-like OSes.
 
-That's why with Multiseatd, Greeter is supposed to create a context, pass it to unprivileged desktop, and desktop can create many connections on it.
+# Thanks to
 
-Context is a group of connections and [ACL grants](#5-perform-acl-for-non-brokered-devices). Context limits their lifetime - if context dies, ACL grants and connections created on that context die too.
+[Elogind] devs for separating Logind from Systemd. SGLogin's Logind compatibility wouldn't be possible without you.
 
-Greeter calls `CreateContext -> context_id, authority_fd` on Multiseatd D-Bus, and passes it down to desktop launcher. Desktop has been given an `authority_fd`, that it can use to create new connections.
+[Seatd] devs for seatd/libseat interfaces.
 
-#### Authority FD is shared by all services. How are they all gonna use the same authority FD if it's only one connection?
-`authority_fd` is not a connection, but more of a key. To get Seatd connection, you must call `CreateConnection(authority_fd) -> seatd_fd` on Multiseatd D-Bus. Desktop service sends authority to Multiseatd as a proof that you hold it, Multiseatd verifies it, and gives you your own dedicated seatd connection.
+[Turnstile] devs for showing that user service manager and its spawner doesn't have to be tightly integrated.
 
-#### Doesn't that mean desktop services have to know about multiseatd to use that connection?
-No. A desktop service definition only has to launch with-seat/without-seat wrapper before executing the actual service. So only adding `exec with-seat pipewire` to your service launcher:
-```text
-User
-├── User service manager                         [shared between logins]
-│   └── ssh-agent, other shared services
-│
-└── greetd / SDDM
-    │   Receives authority from multiseatd to create device connections
-    │   Passes that authority down
-    ▼
-    Selected desktop entry
-    └── Session service manager (s6-svscan)       [one per login]
-        │
-        ├── with-seat ──── new connection ────► Compositor
-        ├── with-seat ──── new connection ────► PipeWire
-        │
-        ├── without-seat ── no authority  ───► Settings services
-        └── without-seat ── no authority  ───► Desktop shell
-
-        with-seat:    creates a connection, starts service, service inherits Seatd connection
-        without-seat: drops authority, starts service without a connection
-```
-
-#### What if I want my desktop to just work the same way it does on non-systemd distros?
-SGLogin's libseat fork already supports that. Maybe it will get upstreamed soon.
-
-Libseat's Multiseatd backend must see that it has authority fd, call Multiseatd to create a connection, use that Seatd connection normally.
-
-
-## Other wiring so that it all can work with normal desktop
-
-### 3. Device bindings, available devices advertisement
-
-Ideally, libseat would need to expose inteface that allows to advertise available devices. But:
-1. Libseat doesn't have that interface.
-2. Most of compositors rely on [libinput][libinput-seats] to know what device belongs to what seat, and use env variable to know what seat they are on. And libinput uses [udev rules][udev] for seat rules.
-
-That's why we have a kinda ugly choice - Multiseat uses [`seat-udev`][seat-udev] library that can read device-seat bindings. It's an abstraction that is an AUTHORITY and ADVERTISER for resolving seat-device mapping.
-
-That means multiseat does NOT have an internal persistent device-seat bindings config.
-
-### 4. Move devices between seats
-
-`seat-udev` allows moving devices between seats. User can access it through SGLogin's [`loginctl seat`][loginctl] interface.
-```sh
-# Find the device that you need to move
-sudo loginctl seat status
-
-# assign this device to seat1
-sudo loginctl seat assign /dev/input/event5 seat1
-sudo loginctl seat refresh
-```
-
-Multiseatd runs as one daemon per seat, that's why you Loginctl's refresh command coordinates all daemons, and makes them first release all the unassigned devices, and then acquire all the assigned devices. There is no automatic refresh.
-
-### 5. Perform ACL for non-brokered devices
-
-I don't really like this part. There are devices that aren't normally brokered(like audio devices). For such devices, we need to set new permissions to their `/dev/...` file with ACL for that specific user. I don't like that because such connections aren't revocable, and make logic of Multiseatd unnecessarily complex.
-
-Before starting desktop session, something(greeter or specific service) has to call `AddAclGrant(authority_fd, uid)` to have ACL grant on that context. Grant can be removed manually `RemoveAclGrant(authority_fd, uid)` or automatically when context gets removed.
-
-
-# SGLogin `Sessiond`
-
-An ideal session manager should:
-1. Not require SGLogin-specific integration from any higher stack(SSH, VT, graphical login)
-2. Assign session id as an env variable, track every session, so no session is lost or left dangling/ falsely tracked. And also somehow scope that session so we can tell what process belongs to each session, so that no process is left dangling after session is ended.
-3. On first/last login create/delete `XDG_RUNTIME_DIR`, spawn/despawn per user service manager - without depending on exact service manager.
-4. Have a CLI to reliably end the session
-5. Maybe have D-Bus events for `SessionNew` and `SessionRemoved`
-
-## 1. Integration with existing login programs
-
-[Sessiond][sessiond] integrates through [PAM][pam], using [`pam_sessiond`][pam-sessiond]. SSH, console login and display managers already use PAM, so they don't need a sessiond-specific interface.
-
-## 2. Session ID, tracking, scoping
-
-With SGLogin - a session is a group of processes belonging to one login.
-
-Sessiond uses [`lib-scoped`][lib-scoped] as a way to scope the session. Essentially, it's just a daemonless wrapper of [cgroups v2][cgroup-v2], exposing the operations that sessiond needs. Sessiond can answer to any session-related question without asking a daemon, but only by wrapping a `lib-scoped` call, which wraps a cgroups v2 call.
-
-Every process that was created inside that session is a descendant of PAM host, and PAM host is inside a cgroup, which means all session processes will belong to the same cgroup.
-
-Cgroups exists = session exists. Process is inside of `sessiond/user/{uid}/session/{sid} = process is inside this session. Cgroups give sessiond a nice property of being mostly stateless.
-
-Systemd-logind and Elogind use cgroups too.
-
-## 3. `XDG_RUNTIME_DIR` and per-user service manager
-
-Some resources belong to a user, not an individual session:
-1. `/run/user/<uid>`, exposed as [`XDG_RUNTIME_DIR`][xdg-runtime-dir].
-2. The per-user service manager.
-
-If a user logs in twice, both sessions share these resources. Closing one session should not destroy resources still needed by the other.
-
-### How can sessiond support different service managers?
-
-Sessiond doesn't need to understand the service manager's configuration or service graph. It needs an executable implementing a small protocol:
-
-```text
-user-service-manager --ready-fd FD
-```
-
-That executable should:
-1. Run as the user and remain in the foreground.
-2. Start the service manager and perform whatever startup it requires.
-3. Write one byte to the supplied FD when ready.
-4. On `SIGTERM`, shut down its services and wait for them to exit.
-
-Session open waits for a newly started manager to report readiness. An exit, EOF or timeout before readiness means startup failed.
-
-The entrypoint decides what “ready” means for its service manager. Sessiond doesn't need a backend-specific readiness payload or separate ready/stop commands. It tracks the manager's process identity and contains its processes, so it can request graceful shutdown and escalate cleanup if necessary.
-
-The entrypoint is selected at build time using `SESSIOND_USER_SERVICE_MANAGER`. The current [Artix integration](artix-packages/s6-user-service-manager/README.md) provides an s6 implementation.
-
-## 4. Reliably ending sessions
-
-SGLogin's [`loginctl`][loginctl] provides the administrative interface:
-
-```sh
-loginctl session list
-loginctl session close SESSION_ID
-```
-
-Cleanup first requests graceful termination(same as on closing session with PAM), then escalates if processes remain. Administrative close waits for cleanup and reports failures rather than treating “termination requested” as “session removed”.
-
-## 5. Session events
-
-[Sessiond][sessiond] provides `SessionNew` and `SessionRemoved` D-Bus signals. I don't have any use-case for them right now, but maybe I'll use it at some point. Systemd-logind/Elogind provide it too, so why not?
+Lennart Poettering(Systemd creator) for being the dictator. We're like the useless democratic politicians that can't agree what to do, and Lennart is the absolute evil dictator that will take over if we don't come to a concensus.
 
 [sglogin]: https://github.com/shaitan-machine1/sglogin
-[multiseatd]: https://github.com/shaitan-machine1/multiseatd
-[seatd]: https://github.com/shaitan-machine1/seatd
+[logind-compat]: https://github.com/shaitan-machine1/logind-compat
 [sessiond]: https://github.com/shaitan-machine1/sessiond
-[loginctl]: https://github.com/shaitan-machine1/loginctl
-[greetd]: https://github.com/shaitan-machine1/greetd
+
+[multiseatd]: https://github.com/shaitan-machine1/multiseatd
+[seat-contextd]: https://github.com/shaitan-machine1/multiseatd/tree/master/seat-contextd
+[seat-deviced]: https://github.com/shaitan-machine1/multiseatd/tree/master/seat-deviced
+[seat-powerd]: https://github.com/shaitan-machine1/multiseatd/tree/master/seat-powerd
+
+[libseat-fork]: https://github.com/shaitan-machine1/seatd
+[greetd-fork]: https://github.com/shaitan-machine1/greetd
+
 [logind]: https://www.freedesktop.org/software/systemd/man/latest/systemd-logind.service.html
 [elogind]: https://github.com/elogind/elogind
-[login1]: https://www.freedesktop.org/software/systemd/man/latest/org.freedesktop.login1.html
-[libseat-api]: https://github.com/shaitan-machine1/seatd/blob/master/include/libseat.h
-[inherited-fd]: https://github.com/shaitan-machine1/seatd/blob/master/libseat/backend/seatd.c
-[libinput-seats]: https://wayland.freedesktop.org/libinput/doc/latest/seats.html
-[udev]: https://www.freedesktop.org/software/systemd/man/latest/udev.html
-[seat-udev]: https://github.com/shaitan-machine1/multiseatd/tree/master/crates/seat-udev
-[pipewire]: https://pipewire.org/
-[turnstile]:https://github.com/chimera-linux/turnstile
-[issues]: https://github.com/shaitan-machine1/sglogin/issues
-[pam]: https://www.linux-pam.org/
-[pam-sessiond]: https://github.com/shaitan-machine1/sessiond/tree/master/crates/pam-sessiond
-[lib-scoped]: https://github.com/shaitan-machine1/sessiond/tree/master/crates/lib-scoped
-[cgroup-v2]: https://docs.kernel.org/admin-guide/cgroup-v2.html
-[xdg-runtime-dir]: https://specifications.freedesktop.org/basedir-spec/latest/
+[turnstile]: https://github.com/chimera-linux/turnstile
+[seatd]: https://github.com/kennylevinsen/seatd
