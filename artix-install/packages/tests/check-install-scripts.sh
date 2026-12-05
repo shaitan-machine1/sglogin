@@ -13,7 +13,15 @@ if ! bwrap --unshare-net --ro-bind /usr /usr --symlink usr/lib /lib --symlink us
 fi
 fixture=$(mktemp -d)
 trap 'rm -rf -- "$fixture"' EXIT
-mkdir -p "$fixture/bin" "$fixture/home" "$fixture/pam.d"
+mkdir -p "$fixture/bin" "$fixture/home" "$fixture/pam.d" "$fixture/install"
+# Give the mock installer a writable checkout without copying build artifacts.
+(
+    cd "$install_dir"
+    cp install.sh uninstall.sh pam.sh "$fixture/install/"
+    find packages -name .SRCINFO -exec cp --parents -- {} "$fixture/install/" \;
+)
+install_dir=$fixture/install
+manifest=$install_dir/sglogin-packages-list
 export FIXTURE=$fixture HOME=$fixture/home TMPDIR=$fixture
 : > "$fixture/missing-build-deps"
 printf 'session required pam_env.so\n' > "$fixture/pam.d/system-login"
@@ -126,23 +134,22 @@ if printf 'y\n1\n2\n' | run "$install_dir/install.sh"; then
     echo 'Installer continued without missing build dependencies.' >&2
     exit 1
 fi
-[[ ! -e $fixture/builds ]]
+[[ ! -e $fixture/builds && ! -e $manifest ]]
 rm "$fixture/decline-build-deps" "$fixture/log" "$fixture/deptest"
 printf 'y\n1\n2\n' | run "$install_dir/install.sh"
 grep -Fxq -- '-S --needed --asdeps --confirm -- ninja s6-rc' "$fixture/log"
 [[ $(grep -c '^-U ' "$fixture/log") == 1 ]]
 grep -Eq '\bs6-linux-init\b' "$fixture/deptest"
 if grep -Eq '\b(cage|greetd-regreet|seat-contextd|user-service-manager)\b' "$fixture/deptest"; then exit 1; fi
-manifest=("$HOME"/sglogin-packages.*)
-[[ ${#manifest[@]} == 1 && -s ${manifest[0]} ]]
+[[ -s $manifest ]]
 for name in dbus-s6-user sglogin-s6-frontend pipewire-s6-user greetd-regreet; do
-    grep -Fxq "$name" < <(tr ' ' '\n' < "${manifest[0]}")
+    grep -Fxq "$name" < <(tr ' ' '\n' < "$manifest")
 done
 if grep -Exq 'base|cage|niri|greetd-seat1-s6|ninja|s6-rc|transitive-build-dependency' \
-    < <(tr ' ' '\n' < "${manifest[0]}"); then exit 1; fi
-cp "${manifest[0]}" "$fixture/expected"
-run "$install_dir/uninstall.sh" "${manifest[0]}" < /dev/null
-cmp "$fixture/expected" "${manifest[0]}"
+    < <(tr ' ' '\n' < "$manifest"); then exit 1; fi
+cp "$manifest" "$fixture/expected"
+run "$install_dir/uninstall.sh" "$manifest" < /dev/null
+cmp "$fixture/expected" "$manifest"
 [[ $(wc -l < "$fixture/log") == 4 ]]
 for name in cage ninja s6-rc transitive-build-dependency; do grep -Fxq "$name" "$fixture/db"; done
 grep -Fxq s6-frontend "$fixture/db"
@@ -152,7 +159,15 @@ printf 'dinit\n' > "$fixture/comm"
 printf '%s\n' base cage elogind elogind-dinit libelogind ninja > "$fixture/db"
 : > "$fixture/log"
 : > "$fixture/deptest"
+if printf 'y\n2\n2\n' | run "$install_dir/install.sh"; then
+    echo 'Installer continued despite the retained package list.' >&2
+    exit 1
+fi
+cmp "$fixture/expected" "$manifest"
+[[ ! -s $fixture/log ]]
+mv "$manifest" "$fixture/s6-packages-list"
 printf 'y\n2\n2\n' | run "$install_dir/install.sh"
+[[ -s $manifest ]]
 [[ $(wc -l < "$fixture/log") == 1 ]]
 grep -Eq '^-U .*fixture.invalid/dbus-dinit-user.*fixture.invalid/pipewire-pulse-dinit.*fixture.invalid/wireplumber-dinit' "$fixture/log"
 grep -Eq '\bninja\b' "$fixture/deptest"

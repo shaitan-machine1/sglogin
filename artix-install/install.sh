@@ -37,6 +37,9 @@ user_services=$(choose 'Optional user services:' None PipeWire) || exit 1
 
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 [[ -d $script_dir/packages ]] || fail 'Run this script from a complete SGLogin checkout.'
+manifest=$script_dir/sglogin-packages-list
+[[ ! -e $manifest && ! -L $manifest ]] || fail "Package list already exists: $manifest. Move it aside before a fresh install."
+[[ -w $script_dir ]] || fail "Installer directory must be writable to save the package list: $script_dir"
 pacman -T -- base-devel >/dev/null ||
     fail "Install base-devel as described in $script_dir/README.md, then run this script again."
 
@@ -149,7 +152,7 @@ printf 'Review the package transaction. Do not remove Artix base or the running 
 # Reserve a writable list before starting the transaction. Compare the complete
 # inventory so newly pulled runtime dependencies are included, not just targets.
 pacman -Qq | sort -u > "$work/before"
-manifest=$(mktemp "$HOME/sglogin-packages.XXXXXXXX")
+(umask 077; set -o noclobber; : > "$manifest") || fail "Cannot create package list without overwriting: $manifest"
 result=0
 sudo pacman -U --confirm -- "${archives[@]}" "${stock_targets[@]}" || result=$?
 if ! pacman -Qq | sort -u > "$work/after"; then

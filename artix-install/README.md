@@ -54,12 +54,13 @@ If Cage, ReGreet, or another dependency is unavailable, fix your package
 sources first; do not bypass pacman's checks. The installer is for a fresh
 SGLogin profile, not an upgrade or migration from older SGLogin packages.
 
-Save the path printed at the end. The file contains space-separated package
-names added by that transaction, including new dependencies. Packages you had
-already installed are not included. Build dependencies installed before the
-runtime transaction are not on the removal list. Don't run other package
-transactions in parallel with the installer. The script does not edit PAM, enable services,
-or reboot.
+The installer saves `sglogin-packages-list` next to `install.sh`. It contains
+space-separated names of packages added by the runtime transaction, including
+new dependencies, but not preexisting packages or build prerequisites. The
+installer won't overwrite an existing list. Keep it for rollback; move it
+aside before a subsequent fresh installation. Don't run other package
+transactions in parallel with the installer. The script does not edit PAM,
+enable services, or reboot.
 
 ## 2. Enable sessiond in PAM
 
@@ -251,7 +252,7 @@ configuration.
    argument:
 
    ```sh
-   ./artix-install/uninstall.sh "$HOME/sglogin-packages.REPLACE_ME"
+   ./artix-install/uninstall.sh ./artix-install/sglogin-packages-list
    ```
 
    Review the stock replacement and removal prompts. The script replaces
