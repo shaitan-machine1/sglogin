@@ -5,6 +5,7 @@ pkgbase = libseat
 	url = https://github.com/shaitan-machine1/libseat
 	arch = x86_64
 	license = MIT
+	makedepends = dbus
 	makedepends = git
 	makedepends = meson
 	makedepends = ninja

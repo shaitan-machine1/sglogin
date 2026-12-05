@@ -8,7 +8,7 @@ license=(MIT)
 provides=('libseat.so' 'seatd=0.9.3')
 conflicts=('seatd')
 depends=(glibc dbus seat-contextd)
-makedepends=(git meson ninja)
+makedepends=(dbus git meson ninja)
 _commit=76d714b11fb143a42bb019d00f237368352cdb1a
 source=("libseat::git+https://github.com/shaitan-machine1/libseat.git#commit=$_commit")
 sha256sums=('SKIP')

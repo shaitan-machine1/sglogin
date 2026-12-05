@@ -15,6 +15,7 @@ fixture=$(mktemp -d)
 trap 'rm -rf -- "$fixture"' EXIT
 mkdir -p "$fixture/bin" "$fixture/home" "$fixture/pam.d"
 export FIXTURE=$fixture HOME=$fixture/home TMPDIR=$fixture
+: > "$fixture/missing-build-deps"
 printf 'session required pam_env.so\n' > "$fixture/pam.d/system-login"
 
 cat > "$fixture/bin/pacman" <<'MOCK'
@@ -24,7 +25,18 @@ db=$FIXTURE/db
 case $1 in
     -Qq)
         if [[ $# == 1 ]]; then awk '1' "$db"; else grep -Fxq -- "${@: -1}" "$db"; fi ;;
-    -T) ;;
+    -T)
+        shift 2
+        printf '%s\n' "$*" >> "$FIXTURE/deptest"
+        status=0
+        for dep; do
+            if grep -Fxq -- "$dep" "$FIXTURE/missing-build-deps" && ! grep -Fxq -- "$dep" "$db"; then
+                printf '%s\n' "$dep"
+                status=127
+            fi
+        done
+        exit "$status"
+        ;;
     -Spdd) printf 'https://fixture.invalid/%s-1-1-any.pkg.tar.zst\n' "${@: -1}" ;;
     -U)
         printf '%s\n' "$*" >> "$FIXTURE/log"
@@ -41,10 +53,19 @@ case $1 in
     -S|-R)
         printf '%s\n' "$*" >> "$FIXTURE/log"
         action=$1
+        build_deps=0
         shift
-        while [[ $1 != -- ]]; do shift; done
+        while [[ $1 != -- ]]; do
+            if [[ $1 == --asdeps ]]; then build_deps=1; fi
+            shift
+        done
         shift
-        if [[ $action == -S ]]; then
+        if (( build_deps )); then
+            # Pacman may return success when the user declines its proposal.
+            [[ ! -e $FIXTURE/decline-build-deps ]] || exit 0
+            printf '%s\n' "$@" transitive-build-dependency >> "$db"
+            exit 0
+        elif [[ $action == -S ]]; then
             awk '!/^(sglogin-s6-frontend|logind-compat|logind-compat-s6|logind-compat-dinit)$/' "$db" > "$db.next"
             printf '%s\n' "$@" >> "$db.next"
         else
@@ -58,6 +79,8 @@ MOCK
 cat > "$fixture/bin/makepkg" <<'MOCK'
 #!/bin/bash
 set -eu
+if [[ $1 == --printsrcinfo ]]; then exec awk '1' .SRCINFO; fi
+printf '%s\n' "$PWD" >> "$FIXTURE/builds"
 case $PWD in
     */multiseatd) set -- seat-contextd seat-powerd seat-deviced ;;
     */system-services)
@@ -97,23 +120,41 @@ run() {
 
 printf 's6-svscan\n' > "$fixture/comm"
 printf '%s\n' base cage s6-frontend elogind elogind-s6 libelogind > "$fixture/db"
+printf '%s\n' ninja s6-rc > "$fixture/missing-build-deps"
+touch "$fixture/decline-build-deps"
+if printf 'y\n1\n2\n' | run "$install_dir/install.sh"; then
+    echo 'Installer continued without missing build dependencies.' >&2
+    exit 1
+fi
+[[ ! -e $fixture/builds ]]
+rm "$fixture/decline-build-deps" "$fixture/log" "$fixture/deptest"
 printf 'y\n1\n2\n' | run "$install_dir/install.sh"
+grep -Fxq -- '-S --needed --asdeps --confirm -- ninja s6-rc' "$fixture/log"
+[[ $(grep -c '^-U ' "$fixture/log") == 1 ]]
+grep -Eq '\bs6-linux-init\b' "$fixture/deptest"
+if grep -Eq '\b(cage|greetd-regreet|seat-contextd|user-service-manager)\b' "$fixture/deptest"; then exit 1; fi
 manifest=("$HOME"/sglogin-packages.*)
 [[ ${#manifest[@]} == 1 && -s ${manifest[0]} ]]
 for name in dbus-s6-user sglogin-s6-frontend pipewire-s6-user greetd-regreet; do
     grep -Fxq "$name" < <(tr ' ' '\n' < "${manifest[0]}")
 done
-if grep -Exq 'base|cage|niri|greetd-seat1-s6' < <(tr ' ' '\n' < "${manifest[0]}"); then exit 1; fi
+if grep -Exq 'base|cage|niri|greetd-seat1-s6|ninja|s6-rc|transitive-build-dependency' \
+    < <(tr ' ' '\n' < "${manifest[0]}"); then exit 1; fi
 cp "${manifest[0]}" "$fixture/expected"
 run "$install_dir/uninstall.sh" "${manifest[0]}" < /dev/null
 cmp "$fixture/expected" "${manifest[0]}"
-[[ $(wc -l < "$fixture/log") == 3 ]]
-grep -Fxq cage "$fixture/db"
+[[ $(wc -l < "$fixture/log") == 4 ]]
+for name in cage ninja s6-rc transitive-build-dependency; do grep -Fxq "$name" "$fixture/db"; done
 grep -Fxq s6-frontend "$fixture/db"
 if grep -Exq 'greetd-regreet|sglogin-s6-frontend' "$fixture/db"; then exit 1; fi
 
 printf 'dinit\n' > "$fixture/comm"
-printf '%s\n' base cage elogind elogind-dinit libelogind > "$fixture/db"
+printf '%s\n' base cage elogind elogind-dinit libelogind ninja > "$fixture/db"
+: > "$fixture/log"
+: > "$fixture/deptest"
 printf 'y\n2\n2\n' | run "$install_dir/install.sh"
+[[ $(wc -l < "$fixture/log") == 1 ]]
 grep -Eq '^-U .*fixture.invalid/dbus-dinit-user.*fixture.invalid/pipewire-pulse-dinit.*fixture.invalid/wireplumber-dinit' "$fixture/log"
-printf 'Mocked s6 install and rollback, and dinit package selection passed.\n'
+grep -Eq '\bninja\b' "$fixture/deptest"
+if grep -Eq '\b(s6-rc|s6-linux-init)\b' "$fixture/deptest"; then exit 1; fi
+printf 'Mocked build dependency selection, s6 rollback, and dinit runtime selection passed.\n'

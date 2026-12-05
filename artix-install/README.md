@@ -22,18 +22,10 @@ also does not necessarily stop an old process or refresh clients already
 running. Leave the stock polkit and UPower D-Bus activation configuration alone.
 Plan to reboot after configuring startup.
 
-Keep the system up to date and install the build prerequisites separately;
-they are not part of the SGLogin removal list.
+Update Artix and install `base-devel` and Git:
 
 ```sh
-sudo pacman -Syu --needed base-devel git rust acl audit dbus gperf intltool \
-  libcap libutempter meson ninja pam polkit python-jinja udev util-linux
-```
-
-If you intend to choose **s6 as the user manager** (even on dinit), also install:
-
-```sh
-sudo pacman -S --needed s6 s6-rc s6-linux-init
+sudo pacman -Syu --needed base-devel git
 ```
 
 The s6 user tooling uses the current s6-rc repository format (s6-rc 0.8.0.2 or
@@ -50,16 +42,23 @@ cd sglogin
 
 Run it as your regular user. Confirm the detected init, then choose a user
 manager and optional PipeWire with the numbered menus. User D-Bus is included
-with either manager. The installer builds as your user and invokes one
-interactive `pacman -U` for the runtime package set. Review pacman's proposal. It must not remove `base` or the running init.
+with either manager. The installer reads the build and test dependencies
+from the selected recipes and, if any are missing, asks pacman to install them in one
+interactive `pacman -S` transaction. There is no separate list to install by
+hand.
+
+The installer then builds as your user and invokes one interactive `pacman -U`
+for the runtime package set. Review both pacman proposals. Neither should
+remove `base` or the running init.
 If Cage, ReGreet, or another dependency is unavailable, fix your package
 sources first; do not bypass pacman's checks. The installer is for a fresh
 SGLogin profile, not an upgrade or migration from older SGLogin packages.
 
 Save the path printed at the end. The file contains space-separated package
 names added by that transaction, including new dependencies. Packages you had
-already installed are not included. Don't run other package transactions in
-parallel with the installer. The script does not edit PAM, enable services,
+already installed are not included. Build dependencies installed before the
+runtime transaction are not on the removal list. Don't run other package
+transactions in parallel with the installer. The script does not edit PAM, enable services,
 or reboot.
 
 ## 2. Enable sessiond in PAM

@@ -7,7 +7,7 @@ url='https://github.com/shaitan-machine1/sessiond'
 license=(GPL-3.0-only)
 provides=('session-manager' 'libsessiond.so')
 depends=(dbus gcc-libs glibc pam user-service-manager)
-makedepends=(cargo git rust)
+makedepends=(cargo dbus git pam rust)
 backup=('etc/sessiond.conf' 'etc/pam.d/sessiond-session' 'etc/pam.d/sessiond-user')
 _commit=34adccac7e86995ed4faef521c9a3c5ff0e05079
 source=("git+https://github.com/shaitan-machine1/sessiond.git#commit=$_commit")

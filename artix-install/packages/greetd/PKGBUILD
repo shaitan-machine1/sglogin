@@ -7,7 +7,7 @@ url='https://github.com/shaitan-machine1/greetd'
 license=(GPL-3.0-only)
 depends=(dbus gcc-libs glibc pam pambase esysusers etmpfiles
          seat-contextd seat-deviced sessiond cage greetd-regreet)
-makedepends=(cargo git rust)
+makedepends=(cargo dbus git pam rust)
 provides=(greetd=0.10.3)
 conflicts=(greetd)
 backup=('etc/greetd/seat0.toml' 'etc/greetd/seat1.toml' 'etc/pam.d/greetd' 'etc/pam.d/greetd-greeter' 'etc/tmpfiles.d/regreet.conf')

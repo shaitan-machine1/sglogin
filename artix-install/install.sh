@@ -37,15 +37,8 @@ user_services=$(choose 'Optional user services:' None PipeWire) || exit 1
 
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 [[ -d $script_dir/packages ]] || fail 'Run this script from a complete SGLogin checkout.'
-requirements=(base-devel git rust cargo acl audit dbus gperf intltool libcap libutempter
-              meson ninja pam polkit python-jinja udev util-linux)
-if [[ $user_manager == s6 ]]; then
-    requirements+=(s6 s6-rc s6-linux-init)
-fi
-if ! missing=$(pacman -T -- "${requirements[@]}"); then
-    printf 'Missing build prerequisites:\n%s\n' "$missing" >&2
-    fail "Install the prerequisites from $script_dir/README.md, then run this script again."
-fi
+pacman -T -- base-devel >/dev/null ||
+    fail "Install base-devel as described in $script_dir/README.md, then run this script again."
 
 recipes=(multiseatd sessiond greetd logind-compat "$init/system-services"
          "$user_manager/user/service-manager")
@@ -93,6 +86,31 @@ export PKGDEST="$work/packages"
 mkdir -p -- "$PKGDEST" "$work/sdk/pc"
 cp -a -- "$script_dir/packages" "$work/recipes"
 shopt -s nullglob
+
+# Read only build and test dependencies from the writable build stage.
+# Leave runtime dependencies for -U; libseat uses a locally staged SDK.
+recipe_metadata() {
+    local recipe
+    for recipe in "${recipes[@]}" libseat; do
+        (cd -- "$work/recipes/$recipe" && makepkg --printsrcinfo) || return 1
+    done
+}
+build_deps=$(recipe_metadata | awk -v arch="$(uname -m)" '
+    $2 == "=" && ($1 == "makedepends" || $1 == "checkdepends" ||
+                  $1 == "makedepends_" arch || $1 == "checkdepends_" arch) { print $3 }
+' | sort -u) || fail 'Cannot read build dependencies from the selected recipes.'
+if [[ -n $build_deps ]]; then
+    mapfile -t requirements <<< "$build_deps"
+    result=0
+    missing=$(pacman -T -- "${requirements[@]}") || result=$?
+    if (( result != 0 )); then
+        [[ $result == 127 && -n $missing ]] || fail 'Cannot check build dependencies with pacman.'
+        mapfile -t targets <<< "$missing"
+        printf '\nReview the missing build dependencies below. Uninstalling SGLogin will not remove them.\n'
+        sudo pacman -S --needed --asdeps --confirm -- "${targets[@]}" || fail 'Build dependency installation failed.'
+        pacman -T -- "${requirements[@]}" || fail 'Some build dependencies are still missing. No SGLogin packages were built.'
+    fi
+fi
 
 build() { (cd -- "$work/recipes/$1" && makepkg --cleanbuild --nodeps); }
 archive_for() {
