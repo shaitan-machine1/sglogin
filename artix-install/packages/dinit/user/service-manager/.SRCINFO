@@ -1,0 +1,20 @@
+pkgbase = dinit-user-service-manager
+	pkgdesc = Per-user dinit provider for the sessiond user-manager protocol
+	pkgver = 0.1.0
+	pkgrel = 3
+	url = https://github.com/shaitan-machine1/sglogin
+	arch = any
+	license = GPL-3.0-only
+	depends = bash
+	depends = coreutils
+	depends = dinit-base
+	optdepends = dbus-dinit-user: user session bus
+	optdepends = pipewire-pulse-dinit: PipeWire and PulseAudio compatibility
+	optdepends = wireplumber-dinit: PipeWire session management
+	provides = user-service-manager
+	conflicts = user-service-manager
+	conflicts = userspawn-dinit
+	conflicts = dinit-user-spawn
+	conflicts = turnstile-dinit
+
+pkgname = dinit-user-service-manager

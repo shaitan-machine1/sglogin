@@ -1,0 +1,25 @@
+#!/usr/bin/bash
+# SPDX-License-Identifier: GPL-3.0-only
+set -euo pipefail
+
+# sessiond supplies HOME, XDG_RUNTIME_DIR and --ready-fd. Use dinit's own
+# control-socket readiness notification, not a barrier on service startup.
+config_home=${XDG_CONFIG_HOME:-${HOME:?HOME is required}/.config}
+if [[ $config_home != /* ]]; then
+    echo 'dinit config path must be absolute' >&2
+    exit 65
+fi
+
+services=$config_home/dinit.d
+boot=$services/boot
+if [[ ! -e $boot && ! -L $boot ]]; then
+    (
+        umask 077
+        mkdir -p -- "$services/boot.d" || exit
+        set -o noclobber
+        # Only seed a missing boot file, even if a concurrent edit races us.
+        /usr/bin/cat /usr/share/dinit-user-service-manager/boot > "$boot"
+    ) || [[ -f $boot ]]
+fi
+
+exec /usr/bin/dinit --user "$@"
