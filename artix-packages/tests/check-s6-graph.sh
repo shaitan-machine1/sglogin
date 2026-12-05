@@ -27,7 +27,7 @@ done < tests/s6-cohort.lock
 cp "$recipes/LICENSE" "$work/recipes/"
 build="$work/recipes/s6/system-services"
 mkdir "$build"
-cp -a s6/system-services/{PKGBUILD,sessiond,seat-contextd,seat-deviced,seat-powerd,logind-compat,greetd} "$build/"
+cp -a s6/system-services/{PKGBUILD,sessiond,seat-contextd,seat-deviced,seat-powerd,logind-compat,logind-seat-marker,greetd-seat0,greetd-seat1} "$build/"
 (cd "$build" && PKGDEST="$build" makepkg --cleanbuild --nodeps --noconfirm)
 for archive in "$build"/*.pkg.tar.zst; do
     bsdtar -xf "$archive" -C "$stage"
@@ -44,34 +44,34 @@ export LD_LIBRARY_PATH="$stage/usr/lib"
 export PATH="$stage/usr/bin:$PATH"
 s6-rc-compile "$work/compiled" "$sv"
 printf '\nChecking package-generated dependencies, readiness and topology\n'
-for srv in logind-compat-srv seat-contextd-srv seat-powerd-srv sessiond-srv; do
+for srv in logind-compat seat-contextd seat-powerd sessiond; do
     grep -qx 3 "$sv/$srv/notification-fd"
     grep -q -- '--ready-fd 3' "$sv/$srv/run"
 done
 s6-rc-db -c "$work/compiled" list all > "$work/services"
-for srv in logind-seat-marker logind-compat-srv seat-contextd-srv seat-deviced-srv seat-powerd-srv sessiond-srv greetd-seat{0,1}-srv NetworkManager-srv; do
+for srv in logind-seat-marker logind-compat seat-contextd seat-deviced seat-powerd sessiond greetd-seat{0,1} NetworkManager-srv; do
     grep -Fxq -- "$srv" "$work/services"
 done
-for obsolete in elogind-srv multiseatd-seat0-srv multiseatd-seat1-srv; do
+for obsolete in elogind-srv multiseatd-seat{0,1}-srv {logind-compat,seat-contextd,seat-deviced,seat-powerd,sessiond,greetd-seat0,greetd-seat1}-{log,srv}; do
     if grep -Fxq -- "$obsolete" "$work/services"; then exit 1; fi
 done
-[[ -e $sv/logind/contents.d/logind-compat-srv ]]
+[[ -e $sv/logind/contents.d/logind-compat ]]
 [[ -e $sv/NetworkManager-srv/dependencies.d/logind ]]
-for dependency in dbus-srv mount-tmpfs sessiond-srv seat-contextd-srv seat-powerd-srv; do
-    [[ -f $sv/logind-compat-srv/dependencies.d/$dependency ]]
+for dependency in dbus-srv mount-tmpfs sessiond seat-contextd seat-powerd; do
+    [[ -f $sv/logind-compat/dependencies.d/$dependency ]]
 done
 s6-rc-db -c "$work/compiled" all-dependencies NetworkManager-srv > "$work/nm-dependencies"
-grep -Fxq seat-powerd-srv "$work/nm-dependencies"
+grep -Fxq seat-powerd "$work/nm-dependencies"
 grep -qx oneshot "$sv/logind-seat-marker/type"
-[[ -f $sv/sessiond-srv/dependencies.d/logind-seat-marker ]]
+[[ -f $sv/sessiond/dependencies.d/logind-seat-marker ]]
 [[ -f $sv/logind-seat-marker/dependencies.d/dbus-srv && -f $sv/logind-seat-marker/dependencies.d/mount-tmpfs ]]
 grep -Fq /run/systemd/seats "$sv/logind-seat-marker/prepare"
-for greetd in greetd-seat{0,1}-srv; do
-    [[ -e $sv/$greetd/dependencies.d/seat-contextd-srv ]]
+for greetd in greetd-seat{0,1}; do
+    [[ -e $sv/$greetd/dependencies.d/seat-contextd ]]
     ! grep -q -- 'loginctl' "$sv/$greetd/run" || exit 1
-    [[ ! -e $sv/$greetd/dependencies.d/logind-compat-srv ]]
+    [[ ! -e $sv/$greetd/dependencies.d/logind-compat ]]
 done
-for provider in seat-deviced-srv seat-powerd-srv; do
-    [[ ! -e $sv/$provider/dependencies.d/seat-contextd-srv ]]
+for provider in seat-deviced seat-powerd; do
+    [[ ! -e $sv/$provider/dependencies.d/seat-contextd ]]
 done
 echo 'Artix s6 graph compiled and checked (no services started)'

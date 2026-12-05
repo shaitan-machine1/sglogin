@@ -21,7 +21,7 @@ stage_dinit_cohort "$recipes" "$cache" "$stage"
 
 src=$work/recipes
 build=$src/dinit/system-services
-marker=s6/system-services/logind-compat/logind-seat-marker
+marker=s6/system-services/logind-seat-marker
 mkdir -p "$build" "$src/$marker"
 cp LICENSE "$src/"
 cp -a "$marker/prepare" "$src/$marker/"
@@ -29,9 +29,11 @@ cp -a dinit/system-services/{PKGBUILD,sessiond,seat-contextd,seat-deviced,seat-p
 (cd "$build" && PKGDEST="$build" makepkg --cleanbuild --nodeps --noconfirm)
 # The checker stats command and log paths. Stand in for uninstalled SGLogin
 # payloads; no command from a service definition is executed here.
-for program in sessiond seat-contextd seat-deviced seat-powerd logind-compatd greetd NetworkManager; do
+for program in sessiond seat-contextd seat-deviced seat-powerd logind-compatd greetd NetworkManager esysusers udevd; do
     ln -s /usr/bin/true "$stage/usr/bin/$program"
 done
+mkdir -p "$stage/usr/lib/artix"
+ln -s /usr/bin/true "$stage/usr/lib/artix/binfmt.sh"
 check() {
     "${sandbox[@]}" --overlay-src /usr --overlay-src "$stage/usr" --ro-overlay /usr \
         --symlink usr/bin /bin --symlink usr/bin /sbin --symlink usr/lib /lib --symlink usr/lib /lib64 \
@@ -48,11 +50,8 @@ for archive in "$build/"*.pkg.tar.zst; do
 done
 
 sv=$stage/etc/dinit.d
-stock=$sv/NetworkManager
-# The only site adjustment. Leave the original NetworkManager package untouched.
-! grep -Eq '^depends-on[[:space:]]*=[[:space:]]*logind$' "$stock"
-printf '\ndepends-on = logind\n' >> "$stock"
-check NetworkManager greetd-seat0 greetd-seat1
+# Test the stock NetworkManager graph without adding a site dependency.
+check NetworkManager logind greetd-seat0 greetd-seat1
 for service in sessiond seat-contextd seat-powerd logind-compat; do
     grep -q -- '--ready-fd 3$' "$sv/$service"
     grep -qx 'ready-notification = pipefd:3' "$sv/$service"

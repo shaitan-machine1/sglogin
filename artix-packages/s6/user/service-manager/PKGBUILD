@@ -1,13 +1,13 @@
 pkgname=s6-user-service-manager
 pkgver=0.1.0
-pkgrel=3
+pkgrel=4
 pkgdesc='Per-user s6-rc service manager for session managers'
 arch=(any)
 url='https://github.com/shaitan-machine1/sglogin'
 license=(GPL-3.0-only)
 provides=(user-service-manager)
 conflicts=(user-service-manager)
-depends=(coreutils findutils s6 's6-rc>=0.8.0.2')
+depends=(coreutils findutils s6 s6-rc)
 source=(user-service-manager)
 sha256sums=('SKIP')
 

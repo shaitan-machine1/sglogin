@@ -12,6 +12,8 @@ This profile keeps stock Artix polkit and its unmodified
 poweroff, reboot and suspend actions independently of session activity. SGLogin
 ships no duplicate rule; inhibitor checks and separate polkit actions still apply.
 
+For installation, service commands, and rollback, see the [Artix installation guide](../install/README.md).
+
 ## Packages
 
 | Recipe | Outputs |
@@ -24,9 +26,9 @@ ships no duplicate rule; inhibitor checks and separate polkit actions still appl
 | `s6/system-services` | `sessiond-s6`, `seat-contextd-s6`, `seat-deviced-s6`, `seat-powerd-s6`, `logind-compat-s6`, and optional `greetd-seat0-s6` and `greetd-seat1-s6` |
 | `s6/user/service-manager` | `s6-user-service-manager` |
 | `s6/user/services/{dbus,pipewire}` | `dbus-s6-user`, `pipewire-s6-user` (PipeWire, PulseAudio compatibility and WirePlumber) |
-| `s6/frontend` | `s6-frontend` with the user configuration patch |
+| `s6/frontend` | `sglogin-s6-frontend`, a drop-in package with the user configuration patch |
 | `dinit/system-services` | `sessiond-dinit`, `seat-contextd-dinit`, `seat-deviced-dinit`, `seat-powerd-dinit`, `logind-compat-dinit`, and optional `greetd-seat0-dinit` and `greetd-seat1-dinit` |
-| `dinit/user/service-manager` | `dinit-user-service-manager`; use stock Artix user-service packages |
+| `dinit/user/service-manager` | `dinit-user-service-manager`; pair with stock Artix `dbus-dinit-user` and optional stock audio services |
 
 Build the three `multiseatd` outputs from the same recipe revision. The
 FD-backed `OpenService` API and the provider control protocol changed together.
@@ -62,6 +64,9 @@ The s6 user manager requires s6-rc 0.8.0.2 or newer. Build the patched frontend
 against the same s6-rc ABI used on the target.
 
 ### s6
+
+SGLogin service names have no `-srv` suffix and the recipes ship no dedicated
+`-log` services. Stock Artix dependency names are unchanged.
 
 After infrastructure readiness, both greetd services wait for `seat-contextd`.
 `logind-compat` waits for `sessiond`, `seat-contextd`, and `seat-powerd`
@@ -100,26 +105,17 @@ The compat service package also adds the seat marker as a dependency of
 `sessiond`; `sessiond-dinit` works without the marker in a native-only setup.
 The processes log to dinit's buffers (`dinitctl catlog SERVICE`).
 
-**Before enabling stock `NetworkManager` with this profile**, add the following
-line to the target's `/etc/dinit.d/NetworkManager` service description:
-
-```text
-depends-on = logind
-```
-
-The stock Artix dinit definition currently lacks this dependency. This site
-change is needed even if both services are enabled: a mere `before` ordering
-would still allow NetworkManager to start if login1 fails. Verify that the
-line remains after upgrades of `networkmanager-dinit`. Do not modify the
-NetworkManager binary, and don't install stock `elogind-dinit` alongside
-`logind-compat-dinit`.
+Leave the stock `NetworkManager` service unmodified. It has no startup
+ordering against `logind` on dinit; NetworkManager watches the login1 D-Bus
+name and requests its inhibitor when the name becomes available. Do not
+install stock `elogind-dinit` alongside `logind-compat-dinit`.
 
 ### Both profiles
 
-The supplied greetd PAM stacks explicitly include `sessiond-session`, before
-Artix's ordinary session stack. For other selected entrypoints, arrange that
-include explicitly, before session `pam_env`, and do not duplicate it through
-a shared include. PAM core opens locally, but optional runtime readiness can
+The supplied greetd PAM stacks reach Artix's `system-login` stack, as do
+stock console and PAM-enabled SSH logins. Use `install/pam.sh` to add one
+central `sessiond-session` include before session `pam_env`; do not add
+entrypoint-specific copies. PAM core opens locally, but optional runtime readiness can
 fail if a login races sessiond startup. Reserve VTs 7–11 for seat-contextd and
 leave a separate recovery VT/SSH path. These are target configuration choices,
 not effects of running a package build. The profile doesn't ship a udev rule
@@ -173,9 +169,11 @@ explicitly supplied checkout for that build, e.g. with `GIT_CONFIG_COUNT=1`,
 `GIT_CONFIG_VALUE_0` set to the exact HTTPS repository URL in the recipe. Use
 fresh build stages when changing this redirection.
 
-Run the pinned system graph tests from `artix-packages` as a regular user:
+Run the mocked installer/rollback test and the pinned system graph tests
+from `artix-packages` as a regular user:
 
 ```sh
+tests/check-install-scripts.sh
 tests/check-s6-graph.sh "$HOME/.cache/sglogin-artix-fixtures"
 SGLOGIN_ROOT_RUNNER=sudo tests/check-dinit-graph.sh "$HOME/.cache/sglogin-artix-fixtures"
 ```

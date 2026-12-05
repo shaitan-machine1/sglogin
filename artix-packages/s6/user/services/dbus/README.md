@@ -1,14 +1,17 @@
 # dbus-s6-user
 
-This package installs the optional `dbus` user service. Installation does not
-add it to the user's `default` bundle.
+This package installs the `dbus` definition under `/etc/s6/user/sv`. It
+requires a running per-user s6-rc setup that loads this definition, but does
+not require a specific launcher. The SGLogin installer selects it alongside
+its s6 user manager, which enables it in a fresh `default` bundle. Existing
+user boot sets are not changed.
 
-Start it for the current manager lifetime with:
+With the SGLogin user manager, start it for the current login with:
 
 ```sh
 s6-rc -l "$XDG_RUNTIME_DIR/s6/live" -u change dbus
 ```
 
 The service reports readiness only after a method call succeeds against the
-new `$XDG_RUNTIME_DIR/bus` socket. Add `dbus` to a user-owned
-`$XDG_CONFIG_HOME/s6/sv/default/contents.d` to select it on future logins.
+new `$XDG_RUNTIME_DIR/bus` socket. To persist it in an existing boot set, run
+`s6 --user repo sync`, `s6 --user set enable -p dbus`, and `s6 --user apply`.

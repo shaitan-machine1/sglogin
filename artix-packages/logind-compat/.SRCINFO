@@ -1,7 +1,7 @@
 pkgbase = logind-compat
 	pkgdesc = Scoped login1 daemon, power-only loginctl, and Artix libelogind client ABI
 	pkgver = 0.1.0
-	pkgrel = 3
+	pkgrel = 4
 	url = https://github.com/shaitan-machine1/logind-compat
 	arch = x86_64
 	license = GPL-3.0-only
@@ -27,8 +27,7 @@ pkgbase = logind-compat
 	depends = glibc
 	depends = libgcc
 	depends = libcap
-	depends = libcap.so=2-64
-	depends = libudev>=257
+	depends = libudev
 	depends = polkit
 	depends = seat-contextd
 	depends = seat-powerd

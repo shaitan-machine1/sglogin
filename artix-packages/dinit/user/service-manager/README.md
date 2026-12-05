@@ -15,13 +15,13 @@ to reach started before notifying sessiond. A failing required dependency
 prevents readiness; dinit's `waits-for` dependencies are optional by design
 and need only finish their startup attempt.
 
-Install stock `dbus-dinit-user` for the user bus. A newly seeded boot target
+The SGLogin installer selects stock `dbus-dinit-user`. A newly seeded boot target
 requires the vendor services listed in `/usr/lib/dinit.d/user/boot.d`, which
 includes the packaged D-Bus service when installed. With an existing `boot`,
 include those dependencies yourself if you want the same startup behavior.
 D-Bus uses the usual `$XDG_RUNTIME_DIR/bus`; sessiond doesn't synthesize an
-address. For audio, install stock `pipewire-pulse-dinit` (pulls in
-`pipewire-dinit`) and `wireplumber-dinit`, then run as the logged-in user:
+address. If you selected audio in the SGLogin installer, it installs stock
+`pipewire-pulse-dinit` and `wireplumber-dinit`. Run as the logged-in user:
 
 ```sh
 dinitctl --user enable pipewire-pulse

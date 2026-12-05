@@ -2,7 +2,7 @@ pkgbase=sglogin-system-services-dinit
 pkgname=(sessiond-dinit seat-contextd-dinit seat-deviced-dinit seat-powerd-dinit
          logind-compat-dinit greetd-seat0-dinit greetd-seat1-dinit)
 pkgver=0.1.0
-pkgrel=1
+pkgrel=2
 arch=(any)
 url='https://github.com/shaitan-machine1/sglogin'
 license=(GPL-3.0-only)
@@ -17,7 +17,7 @@ _install_services() {
 }
 package_sessiond-dinit() {
   pkgdesc='dinit service for sessiond'
-  depends=(dbus-dinit dinit dinit-rc 'sessiond>=0.2.0-3')
+  depends=(dbus-dinit dinit dinit-rc sessiond)
   _install_services sessiond sessiond
   install -d "$pkgdir/etc/dinit.d/sessiond.d"
 }
@@ -33,19 +33,19 @@ package_seat-deviced-dinit() {
 }
 package_seat-powerd-dinit() {
   pkgdesc='Machine-wide native power and backlight dinit service with readiness notification'
-  depends=(dbus-dinit dinit dinit-rc 'seat-powerd>=0.1.0-4')
+  depends=(dbus-dinit dinit dinit-rc seat-powerd)
   _install_services seat-powerd seat-powerd
 }
 package_logind-compat-dinit() {
   pkgdesc='dinit logind target and scoped SGLogin login1 service'
-  depends=(coreutils dbus-dinit dinit dinit-rc 'logind-compat>=0.1.0-3'
+  depends=(coreutils dbus-dinit dinit dinit-rc logind-compat
            seat-contextd-dinit seat-powerd-dinit sessiond-dinit)
   provides=(init-logind init-elogind logind-dinit)
   conflicts=(init-logind init-elogind logind-dinit)
   _install_services logind-compat logind-compat logind-seat-marker logind
   install -d "$pkgdir/etc/dinit.d/sessiond.d"
   ln -s ../logind-seat-marker "$pkgdir/etc/dinit.d/sessiond.d/logind-seat-marker"
-  install -Dm755 "$startdir/../../s6/system-services/logind-compat/logind-seat-marker/prepare" \
+  install -Dm755 "$startdir/../../s6/system-services/logind-seat-marker/prepare" \
     "$pkgdir/usr/lib/sglogin/dinit/logind-seat-marker"
 }
 package_greetd-seat0-dinit() {

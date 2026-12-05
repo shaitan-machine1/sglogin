@@ -1,7 +1,7 @@
 pkgbase = libseat
 	pkgdesc = C libseat with inherited connections and native SGLogin seat authority
 	pkgver = 0.9.3
-	pkgrel = 4
+	pkgrel = 5
 	url = https://github.com/shaitan-machine1/libseat
 	arch = x86_64
 	license = MIT
@@ -10,7 +10,7 @@ pkgbase = libseat
 	makedepends = ninja
 	depends = glibc
 	depends = dbus
-	depends = seat-contextd>=0.1.0-5
+	depends = seat-contextd
 	provides = libseat.so
 	provides = seatd=0.9.3
 	conflicts = seatd

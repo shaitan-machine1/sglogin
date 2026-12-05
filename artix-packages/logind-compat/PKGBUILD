@@ -1,11 +1,11 @@
 pkgname=logind-compat
 pkgver=0.1.0
-pkgrel=3
+pkgrel=4
 pkgdesc='Scoped login1 daemon, power-only loginctl, and Artix libelogind client ABI'
 arch=(x86_64)
 url='https://github.com/shaitan-machine1/logind-compat'
 license=(GPL-3.0-only LGPL-2.1-or-later)
-depends=(dbus glibc libgcc libcap 'libcap.so=2-64' 'libudev>=257' polkit
+depends=(dbus glibc libgcc libcap libudev polkit
          seat-contextd seat-powerd sessiond)
 makedepends=(acl audit cargo dbus git gperf intltool libcap libutempter meson ninja pam
              polkit python-jinja rust udev util-linux)

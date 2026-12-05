@@ -14,7 +14,8 @@ Service sources, from lowest to highest precedence:
 The s6 repository and installed database live under
 `${XDG_DATA_HOME:-$HOME/.local/share}/s6`; only scanner, live state and scratch
 space live under `$XDG_RUNTIME_DIR/s6`. The first start bootstraps a `default`
-bundle. Installing a service definition doesn't enable it. With the matching
+bundle and enables `dbus` if `dbus-s6-user` is installed. Other service
+packages do not enable themselves. With the matching
 s6 frontend, use `s6 --user set enable -p SERVICE` and `s6 --user apply` to
 change the installed boot set. The manager reads that installed set on
 subsequent starts, not pending edits.

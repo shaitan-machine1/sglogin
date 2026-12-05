@@ -2,57 +2,56 @@ pkgbase=sglogin-system-services-s6
 pkgname=(sessiond-s6 seat-contextd-s6 seat-deviced-s6 seat-powerd-s6 logind-compat-s6
          greetd-seat0-s6 greetd-seat1-s6)
 pkgver=0.1.0
-pkgrel=8
+pkgrel=9
 arch=(any)
 url='https://github.com/shaitan-machine1/sglogin'
 license=(GPL-3.0-only)
 
 _install_services() {
-  local component=$1; shift
   local service
   install -d "$pkgdir/etc/s6/sv"
-  for service in "$@"; do cp -a "$startdir/$component/$service" "$pkgdir/etc/s6/sv/"; done
+  for service in "$@"; do cp -a "$startdir/$service" "$pkgdir/etc/s6/sv/"; done
   install -Dm644 "$startdir/../../LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }
 package_sessiond-s6() {
   pkgdesc='s6-rc service definition for sessiond'
-  depends=(dbus-s6 s6-base s6-rc 'sessiond>=0.2.0-3')
-  _install_services sessiond sessiond-srv sessiond-log
+  depends=(dbus-s6 s6-base s6-rc sessiond)
+  _install_services sessiond
 }
 package_seat-contextd-s6() {
   pkgdesc='All-seat context authority s6 service with readiness notification'
   depends=(dbus-s6 seat-contextd s6-base s6-rc s6-scripts udev)
-  _install_services seat-contextd seat-contextd-srv seat-contextd-log
+  _install_services seat-contextd
 }
 package_seat-deviced-s6() {
   pkgdesc='All-seat device broker and ACL s6 service'
   depends=(seat-deviced s6-base s6-rc s6-scripts udev)
-  _install_services seat-deviced seat-deviced-srv seat-deviced-log
+  _install_services seat-deviced
 }
 package_seat-powerd-s6() {
   pkgdesc='Machine-wide native power and backlight s6 service with readiness notification'
-  depends=(dbus-s6 'seat-powerd>=0.1.0-3' s6-base s6-rc s6-scripts udev)
-  _install_services seat-powerd seat-powerd-srv seat-powerd-log
+  depends=(dbus-s6 seat-powerd s6-base s6-rc s6-scripts udev)
+  _install_services seat-powerd
 }
 package_logind-compat-s6() {
   pkgdesc='s6 service and logind bundle membership for SGLogin login1 compatibility'
-  depends=(coreutils dbus-s6 'logind-compat>=0.1.0-3' s6-base s6-rc s6-scripts
-           seat-contextd-s6 'seat-powerd-s6>=0.1.0-8' sessiond-s6)
+  depends=(coreutils dbus-s6 logind-compat s6-base s6-rc s6-scripts
+           seat-contextd-s6 seat-powerd-s6 sessiond-s6)
   provides=(init-logind init-elogind logind-s6)
   conflicts=(init-logind init-elogind logind-s6)
-  install -Dm644 /dev/null "$pkgdir/etc/s6/sv/logind/contents.d/logind-compat-srv"
-  install -Dm644 /dev/null "$pkgdir/etc/s6/sv/sessiond-srv/dependencies.d/logind-seat-marker"
-  _install_services logind-compat logind-compat-srv logind-compat-log logind-seat-marker
+  install -Dm644 /dev/null "$pkgdir/etc/s6/sv/logind/contents.d/logind-compat"
+  install -Dm644 /dev/null "$pkgdir/etc/s6/sv/sessiond/dependencies.d/logind-seat-marker"
+  _install_services logind-compat logind-seat-marker
 }
 package_greetd-seat0-s6() {
   pkgdesc='Managed greetd seat0 VT7 controller s6 service'
   depends=(coreutils dbus-s6 greetd-multiseatd seat-contextd-s6 s6-base s6-rc udev)
   provides=(init-greetd)
   conflicts=(init-greetd init-sddm)
-  _install_services greetd greetd-seat0-srv greetd-seat0-log
+  _install_services greetd-seat0
 }
 package_greetd-seat1-s6() {
   pkgdesc='Additional non-VT managed greetd seat1 controller s6 service'
   depends=(coreutils dbus-s6 greetd-multiseatd seat-contextd-s6 s6-base s6-rc udev)
-  _install_services greetd greetd-seat1-srv greetd-seat1-log
+  _install_services greetd-seat1
 }

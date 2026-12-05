@@ -1,10 +1,13 @@
 # pipewire-s6-user
 
 This package installs the optional `pipewire`, `pipewire-pulse`, and
-`wireplumber` longruns and the `pipewire-user` bundle. Installation does not
-add any of them to the user's `default` bundle.
+`wireplumber` longruns and the `pipewire-user` bundle under `/etc/s6/user/sv`.
+The services need a running per-user s6-rc setup that loads that directory,
+not a specific launcher. PipeWire waits for the packaged user D-Bus.
+Installation does not add the audio services to the user's `default` bundle.
 
-Start the complete graph for the current manager lifetime with:
+With the SGLogin user manager, start the complete graph for the current login
+with:
 
 ```sh
 s6-rc -l "$XDG_RUNTIME_DIR/s6/live" -u change pipewire-user
@@ -15,6 +18,5 @@ checked with `pw-cli`, and PulseAudio compatibility readiness with `pactl`.
 WirePlumber has no stable native readiness channel in this package and is
 therefore considered up when supervision successfully starts its process.
 
-Add `pipewire-user` to a user-owned
-`$XDG_CONFIG_HOME/s6/sv/default/contents.d` to select the bundle on future
-logins.
+Run `s6 --user set enable -p pipewire-user` and `s6 --user apply` to select
+the bundle on future logins.

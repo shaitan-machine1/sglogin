@@ -1,11 +1,11 @@
 pkgname=dbus-s6-user
 pkgver=0.1.0
-pkgrel=1
-pkgdesc='Optional per-user D-Bus s6-rc service'
+pkgrel=3
+pkgdesc='Per-user D-Bus s6-rc service'
 arch=(any)
 url='https://github.com/shaitan-machine1/decoupling-logind-artix-packages'
 license=(GPL-3.0-only)
-depends=(dbus s6 s6-user-service-manager)
+depends=(dbus s6 s6-rc)
 source=()
 sha256sums=()
 

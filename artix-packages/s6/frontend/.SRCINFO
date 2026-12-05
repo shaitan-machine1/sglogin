@@ -1,15 +1,16 @@
-pkgbase = s6-frontend
-	pkgdesc = A higher-level interface to the s6 ecosystem.
+pkgbase = sglogin-s6-frontend
+	pkgdesc = s6 frontend with per-user configuration support for SGLogin
 	pkgver = 0.2.0.0
 	pkgrel = 5
 	url = https://skarnet.org/software/s6-frontend
-	install = s6-frontend.install
 	arch = x86_64
 	license = ISC
 	makedepends = git
 	depends = s6
-	depends = s6-rc>=0.8.0.2
+	depends = s6-rc
 	depends = s6-linux-init
+	provides = s6-frontend
+	conflicts = s6-frontend
 	backup = etc/s6-frontend.conf
 	backup = etc/s6-user.conf
 	source = https://skarnet.org/software/s6-frontend/s6-frontend-0.2.0.0.tar.gz
@@ -21,10 +22,4 @@ pkgbase = s6-frontend
 	sha256sums = d95619531b86e9ec0a55f2ccaeaf74207d2c0c679d2a15861dacb4196dddd1fe
 	sha256sums = 451116bf4bb0f2244fbb2c8365d71f618c4f6a8bb8e85e446c93512af6affb28
 
-pkgname = s6-frontend
-	depends = s6
-	depends = s6-rc>=0.8.0.2
-	depends = s6-linux-init
-	depends = libs6.so
-	depends = libs6rc.so
-	depends = libs6_linux_init.so
+pkgname = sglogin-s6-frontend

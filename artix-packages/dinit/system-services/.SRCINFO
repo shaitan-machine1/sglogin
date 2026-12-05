@@ -1,6 +1,6 @@
 pkgbase = sglogin-system-services-dinit
 	pkgver = 0.1.0
-	pkgrel = 1
+	pkgrel = 2
 	url = https://github.com/shaitan-machine1/sglogin
 	arch = any
 	license = GPL-3.0-only
@@ -10,7 +10,7 @@ pkgname = sessiond-dinit
 	depends = dbus-dinit
 	depends = dinit
 	depends = dinit-rc
-	depends = sessiond>=0.2.0-3
+	depends = sessiond
 
 pkgname = seat-contextd-dinit
 	pkgdesc = All-seat context authority dinit service with readiness notification
@@ -30,7 +30,7 @@ pkgname = seat-powerd-dinit
 	depends = dbus-dinit
 	depends = dinit
 	depends = dinit-rc
-	depends = seat-powerd>=0.1.0-4
+	depends = seat-powerd
 
 pkgname = logind-compat-dinit
 	pkgdesc = dinit logind target and scoped SGLogin login1 service
@@ -38,7 +38,7 @@ pkgname = logind-compat-dinit
 	depends = dbus-dinit
 	depends = dinit
 	depends = dinit-rc
-	depends = logind-compat>=0.1.0-3
+	depends = logind-compat
 	depends = seat-contextd-dinit
 	depends = seat-powerd-dinit
 	depends = sessiond-dinit

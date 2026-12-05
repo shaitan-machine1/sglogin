@@ -1,7 +1,7 @@
 pkgbase=multiseatd
 pkgname=(seat-contextd seat-deviced seat-powerd)
 pkgver=0.1.0
-pkgrel=5
+pkgrel=6
 arch=(x86_64)
 url='https://github.com/shaitan-machine1/multiseatd'
 license=(GPL-3.0-only MIT)
@@ -33,7 +33,7 @@ package_seat-contextd() {
 
 package_seat-deviced() {
   pkgdesc='Brokered seat devices and direct device ACL management'
-  depends=(acl gcc-libs glibc "seat-contextd=$pkgver-$pkgrel" udev)
+  depends=(acl gcc-libs glibc seat-contextd udev)
   cd multiseatd
   install -Dm755 target/release/seat-deviced "$pkgdir/usr/bin/seat-deviced"
   install -Dm644 seat-deviced/dist/manifest/seat-deviced "$pkgdir/etc/seat-contextd/manifest/seat-deviced"
@@ -46,7 +46,7 @@ package_seat-deviced() {
 
 package_seat-powerd() {
   pkgdesc='Native seat power coordination, inhibitors and kernel backlights'
-  depends=(dbus gcc-libs glibc "seat-contextd=$pkgver-$pkgrel" udev)
+  depends=(dbus gcc-libs glibc seat-contextd udev)
   provides=('libseat_power.so')
   cd multiseatd
   install -Dm755 target/release/seat-powerd "$pkgdir/usr/bin/seat-powerd"

@@ -1,6 +1,6 @@
 pkgbase = sglogin-system-services-s6
 	pkgver = 0.1.0
-	pkgrel = 8
+	pkgrel = 9
 	url = https://github.com/shaitan-machine1/sglogin
 	arch = any
 	license = GPL-3.0-only
@@ -10,7 +10,7 @@ pkgname = sessiond-s6
 	depends = dbus-s6
 	depends = s6-base
 	depends = s6-rc
-	depends = sessiond>=0.2.0-3
+	depends = sessiond
 
 pkgname = seat-contextd-s6
 	pkgdesc = All-seat context authority s6 service with readiness notification
@@ -32,7 +32,7 @@ pkgname = seat-deviced-s6
 pkgname = seat-powerd-s6
 	pkgdesc = Machine-wide native power and backlight s6 service with readiness notification
 	depends = dbus-s6
-	depends = seat-powerd>=0.1.0-3
+	depends = seat-powerd
 	depends = s6-base
 	depends = s6-rc
 	depends = s6-scripts
@@ -42,12 +42,12 @@ pkgname = logind-compat-s6
 	pkgdesc = s6 service and logind bundle membership for SGLogin login1 compatibility
 	depends = coreutils
 	depends = dbus-s6
-	depends = logind-compat>=0.1.0-3
+	depends = logind-compat
 	depends = s6-base
 	depends = s6-rc
 	depends = s6-scripts
 	depends = seat-contextd-s6
-	depends = seat-powerd-s6>=0.1.0-8
+	depends = seat-powerd-s6
 	depends = sessiond-s6
 	provides = init-logind
 	provides = init-elogind

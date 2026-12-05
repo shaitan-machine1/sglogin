@@ -1,6 +1,6 @@
 pkgbase = multiseatd
 	pkgver = 0.1.0
-	pkgrel = 5
+	pkgrel = 6
 	url = https://github.com/shaitan-machine1/multiseatd
 	arch = x86_64
 	license = GPL-3.0-only
@@ -26,7 +26,7 @@ pkgname = seat-deviced
 	depends = acl
 	depends = gcc-libs
 	depends = glibc
-	depends = seat-contextd=0.1.0-5
+	depends = seat-contextd
 	depends = udev
 
 pkgname = seat-powerd
@@ -34,6 +34,6 @@ pkgname = seat-powerd
 	depends = dbus
 	depends = gcc-libs
 	depends = glibc
-	depends = seat-contextd=0.1.0-5
+	depends = seat-contextd
 	depends = udev
 	provides = libseat_power.so

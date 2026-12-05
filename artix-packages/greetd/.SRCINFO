@@ -1,7 +1,7 @@
 pkgbase = greetd-multiseatd
 	pkgdesc = Upstream-based greetd with PAM-only sessions and minimal multiseatd integration
 	pkgver = 0.10.3
-	pkgrel = 11
+	pkgrel = 12
 	url = https://github.com/shaitan-machine1/greetd
 	arch = x86_64
 	license = GPL-3.0-only
@@ -15,8 +15,8 @@ pkgbase = greetd-multiseatd
 	depends = pambase
 	depends = esysusers
 	depends = etmpfiles
-	depends = seat-contextd>=0.1.0-5
-	depends = seat-deviced>=0.1.0-5
+	depends = seat-contextd
+	depends = seat-deviced
 	depends = sessiond
 	depends = cage
 	depends = greetd-regreet

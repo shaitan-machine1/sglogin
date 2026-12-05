@@ -106,6 +106,10 @@ else
 fi
 if [ ! -e "$repo/sources/current" ] && [ ! -L "$repo/sources/current" ]; then
     s6-rc-set-new -r "$repo" current
+    # A fresh profile starts the packaged user bus. Leave existing sets alone.
+    if [ -d "$system_sv/dbus" ]; then
+        s6-rc-set-change -p -r "$repo" current enabled dbus
+    fi
 fi
 # Bootstrap once. Later logins use only the installed database, never apply
 # pending enable/disable changes from the working set implicitly.
