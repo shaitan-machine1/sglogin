@@ -1,11 +1,10 @@
 pkgbase = logind-compat
 	pkgdesc = Scoped login1 daemon, power-only loginctl, and Artix libelogind client ABI
 	pkgver = 0.1.0
-	pkgrel = 5
+	pkgrel = 6
 	url = https://github.com/shaitan-machine1/logind-compat
 	arch = x86_64
 	license = GPL-3.0-only
-	license = LGPL-2.1-or-later
 	makedepends = acl
 	makedepends = audit
 	makedepends = cargo
@@ -39,7 +38,7 @@ pkgbase = logind-compat
 	conflicts = elogind
 	conflicts = libelogind
 	conflicts = loginctl
-	source = git+https://github.com/shaitan-machine1/logind-compat.git#commit=03c76f6df3663f12e221f0687c0a365b915355fd
+	source = git+https://github.com/shaitan-machine1/logind-compat.git#commit=2c09b1d9ecf2c9cacaaf418bef310a001afd553e
 	source = git+https://github.com/elogind/elogind.git#tag=v257.16
 	sha256sums = SKIP
 	sha256sums = 8053805755c892c62ff89e8f2ab05ad27ee7b5c303e66eaa5b28979f6b54ec82

@@ -33,7 +33,9 @@ printf '%s\n' 'Use the C/Rust toolchain and build dependencies in PKGBUILD.' \
     '  git clone --bare ./elogind.bundle elogind.git' \
     '  cd logind-compat' \
     '  ELOGIND_GIT_SOURCE="$PWD/../elogind.git" CARGO_NET_OFFLINE=true make all' \
-    'The SDK stage is target/elogind/stage. Use the Artix makepkg flags for the pinned profile.' \
+    'The SDK stage is target/elogind/stage. It contains the converted hybrid library, NSS module, headers, and SDK notices.' \
+    'The unmodified sources in elogind.bundle retain their upstream licenses.' \
+    'Use the Artix makepkg flags for the pinned profile.' \
     > "$kit/README"
 tar -C "$kit" -c --zstd -f "$archive" .
 chmod 644 "$archive"

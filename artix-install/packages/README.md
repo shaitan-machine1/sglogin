@@ -204,7 +204,10 @@ the matching corresponding-source archive. After `makepkg --cleanbuild`, run
 `logind-compat/collect-source.sh /absolute/makepkg/src /absolute/new-source.tar.zst`
 as the build user. The archive carries the pinned elogind tag, hybrid source
 and patches, vendored Rust crates, recipe, and offline rebuild instructions.
-Keep the unmodified NSS and public SDK header notices with the distribution.
+The unmodified upstream source in the archive retains its licenses. The hybrid
+library, separate NSS module, and public SDK headers build from the converted
+copy and are distributed under `GPL-3.0-only`. Keep the GPL text and applicable
+third-party notices with the distribution.
 
 Before any target-specific cutover, inspect the complete archive closure with
 `pacman -U --print` and verify the archive signatures and pins. The optional

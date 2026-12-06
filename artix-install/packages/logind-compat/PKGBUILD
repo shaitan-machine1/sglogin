@@ -1,15 +1,15 @@
 pkgname=logind-compat
 pkgver=0.1.0
-pkgrel=5
+pkgrel=6
 pkgdesc='Scoped login1 daemon, power-only loginctl, and Artix libelogind client ABI'
 arch=(x86_64)
 url='https://github.com/shaitan-machine1/logind-compat'
-license=(GPL-3.0-only LGPL-2.1-or-later)
+license=(GPL-3.0-only)
 depends=(dbus glibc libgcc libcap libudev polkit
          seat-contextd seat-powerd sessiond)
 makedepends=(acl audit cargo dbus git gperf intltool libcap libutempter meson ninja pam
              polkit python-jinja rust udev util-linux)
-_commit=03c76f6df3663f12e221f0687c0a365b915355fd
+_commit=2c09b1d9ecf2c9cacaaf418bef310a001afd553e
 _elogind_tag=v257.16
 # The scoped daemon satisfies stock NetworkManager's elogind dependency.
 provides=(elogind libelogind 'libelogind.so=0-64' "liblogind=${_elogind_tag#v}")
@@ -57,8 +57,9 @@ package() {
   install -Dm644 docs/systemd-sglogin-translation.md "$pkgdir/usr/share/doc/$pkgname/translation.md"
   cp -a target/elogind/stage/usr "$pkgdir/"
   local notices="$pkgdir/usr/share/licenses/$pkgname"
+  # Keep the SDK's staged third-party notice with the package's license files.
+  mv "$pkgdir/usr/share/licenses/sglogin-libelogind" "$notices"
   install -Dm644 LICENSE "$notices/GPL-3.0-only"
-  install -Dm644 "$srcdir/elogind/LICENSE.LGPL2.1" "$notices/LGPL-2.1-headers-and-NSS"
   install -Dm644 /usr/share/licenses/rust/COPYRIGHT-library.html.rustc "$notices/Rust-library.html"
   local crate notice
   for crate in "$srcdir"/rust-vendor/*; do
