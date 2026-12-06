@@ -6,7 +6,7 @@ There currently are no community chats. If you want to discuss anything related 
 
 ## Installation
 
-See the [Artix Linux installation guide](INSTALL.md) for a single-seat setup. You can choose s6 or dinit as your user service manager, it doesn't have to match with your init system. It is **mostly** a drop-in replacement for Elogind, see [Logind compatibility](#logind-compatibility)
+See the [Artix Linux installation guide](artix-install/README.md) for a single-seat setup. You can choose s6 or dinit as your user service manager, it doesn't have to match with your init system. It is **mostly** a drop-in replacement for Elogind, see [Logind compatibility](#logind-compatibility)
 
 ## Repo list
 | Repository | Description |
