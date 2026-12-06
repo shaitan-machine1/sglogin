@@ -51,9 +51,9 @@ analysis=$(awk -v begin="$begin" -v include_line="$include" -v end="$end" '
         if (malformed || begins != ends || begins > 1 || (begins && (!managed || last != first+2)))
             print "malformed"
         else if (unmanaged) print "unmanaged"
-        else if (!begins) printf "inactive 0 0 %d\n", anchors == 1 ? anchor : 0
+        else if (!begins) printf "disabled 0 0 %d\n", anchors == 1 ? anchor : 0
         else if (anchors != 1 || last >= anchor) printf "misplaced %d %d 0\n", first, last
-        else printf "active %d %d %d\n", first, last, anchor
+        else printf "enabled %d %d %d\n", first, last, anchor
     }
 ' "$pam_file")
 read -r state first last anchor <<< "$analysis"
@@ -64,9 +64,9 @@ esac
 
 case $action:$state in
     status:*) printf '%s\n' "$state"; exit 0 ;;
-    enable:active|disable:inactive) printf '%s is already %s.\n' "$pam_file" "$state"; exit 0 ;;
+    enable:enabled|disable:disabled) printf '%s is already %s.\n' "$pam_file" "$state"; exit 0 ;;
     enable:misplaced) fail 'The managed block is not before a unique session pam_env entry. Disable it and review the file before enabling.' ;;
-    enable:inactive)
+    enable:disabled)
         (( anchor > 0 )) || fail "Expected exactly one session pam_env entry in $pam_file."
         [[ -r $pam_dir/sessiond-session ]] || fail 'Install the sessiond PAM include before enabling it.' ;;
 esac

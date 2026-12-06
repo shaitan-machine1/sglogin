@@ -44,10 +44,11 @@ done < "$1"
 installed() { pacman -Qq -- "$1" >/dev/null 2>&1; }
 if [[ ${listed[sessiond]+present} ]] && installed sessiond; then
     state=$("$script_dir/pam.sh" status) || fail 'Cannot verify that the system-login PAM hook is disabled.'
-    [[ $state == inactive ]] || fail "Disable the system-login PAM hook with sudo '$script_dir/pam.sh' disable before uninstalling sessiond."
+    [[ $state == disabled ]] || fail "Disable the system-login PAM hook with sudo '$script_dir/pam.sh' disable before uninstalling sessiond."
 fi
 
 restore=()
+remove_before_restore=()
 if { [[ ${listed[logind-compat]+present} ]] && installed logind-compat; } ||
    { [[ ${listed[logind-compat-$init]+present} ]] && installed "logind-compat-$init"; }; then
     if [[ $init == dinit && ( -e /etc/dinit.d/boot.d/logind || -L /etc/dinit.d/boot.d/logind ) ]] &&
@@ -55,13 +56,33 @@ if { [[ ${listed[logind-compat]+present} ]] && installed logind-compat; } ||
         fail 'Disable the SGLogin logind target before uninstalling; stock elogind-dinit owns its own boot link.'
     fi
     restore+=(elogind "elogind-$init")
+    # Stock elogind owns the same udev rules as seat-deviced. Remove the
+    # rule owner and its init package together, but only if on the list.
+    if installed seat-deviced; then
+        for name in "seat-deviced-$init" seat-deviced; do
+            if installed "$name"; then
+                [[ ${listed[$name]+present} ]] || fail "Cannot restore stock elogind while $name is installed but not in the package list."
+                remove_before_restore+=("$name")
+            fi
+        done
+    fi
 fi
 if [[ $init == s6 && ${listed[sglogin-s6-frontend]+present} ]] && installed sglogin-s6-frontend; then
     restore+=(s6-frontend)
 fi
 
+if ((${#remove_before_restore[@]})); then
+    printf 'Remove the owner of the overlapping udev rules before restoring stock elogind: %s\n' "${remove_before_restore[*]}"
+    sudo pacman -R --confirm -- "${remove_before_restore[@]}" || fail 'Could not remove the overlapping packages; stock replacements were not installed.'
+    for name in "${remove_before_restore[@]}"; do
+        if installed "$name"; then
+            fail "Removal did not complete: $name is still installed. Stock replacements were not installed."
+        fi
+    done
+fi
+
 if ((${#restore[@]})); then
-    printf 'First reinstall the stock Artix replacements: %s\n' "${restore[*]}"
+    printf 'Reinstall the stock Artix replacements: %s\n' "${restore[*]}"
     sudo pacman -S --needed --confirm -- "${restore[@]}"
     for name in "${restore[@]}"; do
         installed "$name" || fail "Stock replacement $name is not installed; not removing the remaining packages."

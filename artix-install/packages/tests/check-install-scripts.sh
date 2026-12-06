@@ -74,9 +74,23 @@ case $1 in
             printf '%s\n' "$@" transitive-build-dependency >> "$db"
             exit 0
         elif [[ $action == -S ]]; then
+            if grep -Fxq elogind < <(printf '%s\n' "$@") && grep -Fxq seat-deviced "$db"; then
+                echo 'Mock file conflict: seat-deviced owns elogind udev rules.' >&2
+                exit 1
+            fi
             awk '!/^(sglogin-s6-frontend|logind-compat|logind-compat-s6|logind-compat-dinit)$/' "$db" > "$db.next"
             printf '%s\n' "$@" >> "$db.next"
         else
+            if grep -Fxq seat-deviced < <(printf '%s\n' "$@"); then
+                for name in seat-deviced-dinit seat-deviced-s6; do
+                    if grep -Fxq "$name" "$db" && ! grep -Fxq "$name" < <(printf '%s\n' "$@"); then
+                        echo "Mock dependency conflict: $name depends on seat-deviced." >&2
+                        exit 1
+                    fi
+                done
+                [[ ! -e $FIXTURE/block-rule-removal ]] || exit 1
+                [[ ! -e $FIXTURE/decline-rule-removal ]] || exit 0
+            fi
             grep -Fxv -f <(printf '%s\n' "$@") "$db" > "$db.next"
         fi
         mv "$db.next" "$db"
@@ -122,7 +136,8 @@ run() {
     local cmd
     printf -v cmd '%q ' bwrap --unshare-net --ro-bind / / --dev /dev \
         --bind "$fixture" "$fixture" --ro-bind "$fixture/comm" /proc/1/comm \
-        --ro-bind "$fixture/pam.d" /etc/pam.d --setenv PATH "$fixture/bin:/usr/bin" -- "$@"
+        --tmpfs /etc --ro-bind "$fixture/pam.d" /etc/pam.d \
+        --setenv PATH "$fixture/bin:/usr/bin" -- "$@"
     script -qec "$cmd" /dev/null
 }
 
@@ -148,9 +163,22 @@ done
 if grep -Exq 'base|cage|niri|greetd-seat1-s6|ninja|s6-rc|transitive-build-dependency' \
     < <(tr ' ' '\n' < "$manifest"); then exit 1; fi
 cp "$manifest" "$fixture/expected"
+[[ $(run "$install_dir/pam.sh" status | tr -d '\r') == disabled ]]
+printf '# BEGIN sglogin\nsession include sessiond-session\n# END sglogin\nsession required pam_env.so\n' > "$fixture/pam.d/system-login"
+[[ $(run "$install_dir/pam.sh" status | tr -d '\r') == enabled ]]
+if run "$install_dir/uninstall.sh" "$manifest" < /dev/null; then
+    echo 'Uninstaller continued with the PAM hook enabled.' >&2
+    exit 1
+fi
+[[ $(wc -l < "$fixture/log") == 2 ]]
+printf 'session required pam_env.so\n' > "$fixture/pam.d/system-login"
 run "$install_dir/uninstall.sh" "$manifest" < /dev/null
 cmp "$fixture/expected" "$manifest"
-[[ $(wc -l < "$fixture/log") == 4 ]]
+[[ $(wc -l < "$fixture/log") == 5 ]]
+mapfile -t operations < "$fixture/log"
+[[ ${operations[2]} == '-R --confirm -- seat-deviced-s6 seat-deviced' ]]
+[[ ${operations[3]} == '-S --needed --confirm -- elogind elogind-s6 s6-frontend' ]]
+[[ ${operations[4]} == '-R --confirm -- '* ]]
 for name in cage ninja s6-rc transitive-build-dependency; do grep -Fxq "$name" "$fixture/db"; done
 grep -Fxq s6-frontend "$fixture/db"
 if grep -Exq 'greetd-regreet|sglogin-s6-frontend|sglogin-seat-group-s6' "$fixture/db"; then exit 1; fi
@@ -173,4 +201,39 @@ grep -Fxq sglogin-seat-group-dinit < <(tr ' ' '\n' < "$manifest")
 grep -Eq '^-U .*fixture.invalid/dbus-dinit-user.*fixture.invalid/pipewire-pulse-dinit.*fixture.invalid/wireplumber-dinit' "$fixture/log"
 grep -Eq '\bninja\b' "$fixture/deptest"
 if grep -Eq '\b(s6-rc|s6-linux-init)\b' "$fixture/deptest"; then exit 1; fi
-printf 'Mocked build dependency selection, s6 rollback, and dinit runtime selection passed.\n'
+cp "$manifest" "$fixture/expected"
+cp "$fixture/db" "$fixture/before-rollback"
+: > "$fixture/log"
+for unlisted in seat-deviced seat-deviced-dinit; do
+    tr ' ' '\n' < "$manifest" | grep -Fxv "$unlisted" > "$fixture/partial-list"
+    if run "$install_dir/uninstall.sh" "$fixture/partial-list" < /dev/null; then
+        echo "Uninstaller did not refuse to remove unlisted $unlisted." >&2
+        exit 1
+    fi
+    [[ ! -s $fixture/log ]]
+    cmp "$fixture/db" "$fixture/before-rollback"
+    cmp "$manifest" "$fixture/expected"
+    cmp "$fixture/partial-list" <(tr ' ' '\n' < "$manifest" | grep -Fxv "$unlisted")
+done
+for guard in block-rule-removal decline-rule-removal; do
+    touch "$fixture/$guard"
+    if run "$install_dir/uninstall.sh" "$manifest" < /dev/null; then
+        echo 'Uninstaller continued despite unsuccessful rule-owner removal.' >&2
+        exit 1
+    fi
+    [[ $(< "$fixture/log") == '-R --confirm -- seat-deviced-dinit seat-deviced' ]]
+    cmp "$fixture/db" "$fixture/before-rollback"
+    cmp "$manifest" "$fixture/expected"
+    rm "$fixture/$guard"
+    : > "$fixture/log"
+done
+run "$install_dir/uninstall.sh" "$manifest" < /dev/null
+cmp "$manifest" "$fixture/expected"
+mapfile -t operations < "$fixture/log"
+[[ ${#operations[@]} == 3 ]]
+[[ ${operations[0]} == '-R --confirm -- seat-deviced-dinit seat-deviced' ]]
+[[ ${operations[1]} == '-S --needed --confirm -- elogind elogind-dinit' ]]
+[[ ${operations[2]} == '-R --confirm -- '* ]]
+for name in base cage elogind elogind-dinit ninja; do grep -Fxq "$name" "$fixture/db"; done
+if grep -Exq 'seat-deviced(-dinit)?|logind-compat(-dinit)?|greetd-regreet' "$fixture/db"; then exit 1; fi
+printf 'Mocked build dependency selection and s6/dinit install and rollback passed.\n'
