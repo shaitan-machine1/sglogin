@@ -46,7 +46,7 @@ pacman -T -- base-devel >/dev/null ||
 recipes=(multiseatd sessiond greetd logind-compat "$init/system-services"
          "$user_manager/user/service-manager")
 names=(seat-contextd seat-deviced seat-powerd sessiond greetd-multiseatd logind-compat libseat
-       "sessiond-$init" "seat-contextd-$init" "seat-deviced-$init" "seat-powerd-$init"
+       "sglogin-seat-group-$init" "sessiond-$init" "seat-contextd-$init" "seat-deviced-$init" "seat-powerd-$init"
        "logind-compat-$init" "greetd-seat0-$init" "$user_manager-user-service-manager")
 stock=()
 if [[ $user_manager == s6 ]]; then

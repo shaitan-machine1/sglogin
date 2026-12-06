@@ -3,6 +3,5 @@ command = /usr/bin/sessiond --ready-fd 3
 depends-on = dbus
 depends-on = cgroups
 depends-on = local.target
-depends-on.d = ./sessiond.d
 ready-notification = pipefd:3
 log-type = buffer

@@ -1,6 +1,6 @@
 pkgname=logind-compat
 pkgver=0.1.0
-pkgrel=4
+pkgrel=5
 pkgdesc='Scoped login1 daemon, power-only loginctl, and Artix libelogind client ABI'
 arch=(x86_64)
 url='https://github.com/shaitan-machine1/logind-compat'
@@ -9,7 +9,7 @@ depends=(dbus glibc libgcc libcap libudev polkit
          seat-contextd seat-powerd sessiond)
 makedepends=(acl audit cargo dbus git gperf intltool libcap libutempter meson ninja pam
              polkit python-jinja rust udev util-linux)
-_commit=92d439557480bd10a55e036b61aa41f86c148591
+_commit=03c76f6df3663f12e221f0687c0a365b915355fd
 _elogind_tag=v257.16
 # The scoped daemon satisfies stock NetworkManager's elogind dependency.
 provides=(elogind libelogind 'libelogind.so=0-64' "liblogind=${_elogind_tag#v}")

@@ -1,1 +1,0 @@
-/bin/sh /etc/s6/sv/logind-seat-marker/prepare

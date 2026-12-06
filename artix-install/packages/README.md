@@ -23,11 +23,11 @@ For installation, service commands, and rollback, see the [Artix installation gu
 | `libseat` | Maintained C libseat with the seat-contextd backend; no seatd daemon |
 | `greetd` | `greetd-multiseatd`, based on upstream greetd with native context integration |
 | `logind-compat` | Scoped login1 daemon, power-only `loginctl`, and the Artix-compatible SDK and NSS module in one package |
-| `s6/system-services` | `sessiond-s6`, `seat-contextd-s6`, `seat-deviced-s6`, `seat-powerd-s6`, `logind-compat-s6`, and optional `greetd-seat0-s6` and `greetd-seat1-s6` |
+| `s6/system-services` | `sglogin-seat-group-s6`, `sessiond-s6`, `seat-contextd-s6`, `seat-deviced-s6`, `seat-powerd-s6`, `logind-compat-s6`, and optional `greetd-seat0-s6` and `greetd-seat1-s6` |
 | `s6/user/service-manager` | `s6-user-service-manager` |
 | `s6/user/services/{dbus,pipewire}` | `dbus-s6-user`, `pipewire-s6-user` (PipeWire, PulseAudio compatibility and WirePlumber) |
 | `s6/frontend` | `sglogin-s6-frontend`, a drop-in package with the user configuration patch |
-| `dinit/system-services` | `sessiond-dinit`, `seat-contextd-dinit`, `seat-deviced-dinit`, `seat-powerd-dinit`, `logind-compat-dinit`, and optional `greetd-seat0-dinit` and `greetd-seat1-dinit` |
+| `dinit/system-services` | `sglogin-seat-group-dinit`, `sessiond-dinit`, `seat-contextd-dinit`, `seat-deviced-dinit`, `seat-powerd-dinit`, `logind-compat-dinit`, and optional `greetd-seat0-dinit` and `greetd-seat1-dinit` |
 | `dinit/user/service-manager` | `dinit-user-service-manager`; pair with stock Artix `dbus-dinit-user` and optional stock audio services |
 
 Build the three `multiseatd` outputs from the same recipe revision. The
@@ -68,21 +68,13 @@ against the same s6-rc ABI used on the target.
 SGLogin service names have no `-srv` suffix and the recipes ship no dedicated
 `-log` services. Stock Artix dependency names are unchanged.
 
-After infrastructure readiness, both greetd services wait for `seat-contextd`.
-`logind-compat` waits for `sessiond`, `seat-contextd`, and `seat-powerd`
-readiness. `seat-powerd` notifies s6 after it initializes and owns both native
-power D-Bus names; a listening control socket alone is insufficient. This
-prevents login1 from appearing before stock NetworkManager can acquire its
-sleep-delay inhibitor. There is no order between greetd and compatd. Start
-`seat-deviced` and `seat-powerd` concurrently, without a prerequisite on
-`seat-contextd`: their packages own its socket manifests and its readiness
-checks wait for them to listen. Enable the service for every installed manifest.
-Those socket probes do not perform a device or power action.
+Stock NetworkManager waits for the `logind` bundle and compatd readiness.
+`seat-contextd` requires the `seat-service-providers` bundle, whose membership
+is installed by the provider service packages. Bundles with no providers are
+valid. Package changes require a repository sync and a new compiled set.
 
-The compatibility service package adds a `logind-seat-marker` oneshot after
-D-Bus and the runtime tmpfs, but before sessiond (and therefore before its
-first public seated session). Stock NetworkManager still waits for the
-`logind` bundle and compatd readiness. The marker `/run/systemd/seats`
+The daemon creates `/run/systemd/seats` on every start before claiming login1
+and notifying init, not necessarily before the first seated session. The marker
 enables stock D-Bus's `at_console` lookup: it reads recorded seats for the
 requested UID locally, without sessiond or seat-contextd IPC or foreground
 activity checks. It applies on connection policy creation/reload, not per
@@ -97,13 +89,12 @@ it may miss lock/sleep integration until the shell is started again.
 ### dinit
 
 Enable `logind` for the complete compatibility profile and enable the desired
-`greetd-seat0` and/or `greetd-seat1` service. The two greeters pull in
-`seat-deviced`, but if it is installed and no greeter is enabled, enable
-`seat-deviced` separately: `seat-contextd` waits for every installed provider
-socket. `logind` pulls in the ready compatd and its native prerequisites.
-The compat service package also adds the seat marker as a dependency of
-`sessiond`; `sessiond-dinit` works without the marker in a native-only setup.
-The processes log to dinit's buffers (`dinitctl catlog SERVICE`).
+`greetd-seat0` and/or `greetd-seat1` service. `seat-contextd` requires
+`seat-service-providers.target`, with `depends-on.d` entries owned by its
+provider service packages. After a package changes membership, a loaded target
+must be reloaded or the new graph loaded at boot. `logind` pulls in the ready
+compatd and its native prerequisites. The processes log to dinit's buffers
+(`dinitctl catlog SERVICE`).
 
 Leave the stock `NetworkManager` service unmodified. It has no startup
 ordering against `logind` on dinit; NetworkManager watches the login1 D-Bus
@@ -111,6 +102,18 @@ name and requests its inhibitor when the name becomes available. Do not
 install stock `elogind-dinit` alongside `logind-compat-dinit`.
 
 ### Both profiles
+
+Installed `seat-deviced` and `seat-powerd` services start in parallel before
+`seat-contextd`. The group waits for the providers' existing init startup
+conditions, not socket probes. `seat-powerd` notifies after initializing and
+owning both native power D-Bus names; `seat-deviced` doesn't notify socket
+readiness. `seat-contextd` opens control sockets on demand. A manifest can
+exist independently of a provider's init package.
+
+Each greeter depends directly only on `seat-contextd`. `logind-compat` depends
+on ready `sessiond`, `seat-contextd`, and `seat-powerd`; it has no ordering
+relative to greetd. The marker is no longer a separate service or sessiond
+prerequisite.
 
 The supplied greetd PAM stacks reach Artix's `system-login` stack, as do
 stock console and PAM-enabled SSH logins. Use `artix-install/pam.sh` to add one
@@ -178,10 +181,11 @@ tests/check-s6-graph.sh "$HOME/.cache/sglogin-artix-fixtures"
 SGLOGIN_ROOT_RUNNER=sudo tests/check-dinit-graph.sh "$HOME/.cache/sglogin-artix-fixtures"
 ```
 
-The graph tests verify and extract pinned Artix service archives and build only
-the respective SGLogin service recipe. They don't install packages or start the
-system service graph. After populating the archive cache, run the isolated user
-manager tests with bubblewrap:
+The graph tests verify and extract pinned Artix service archives, build only
+the respective SGLogin service recipe, and test ordering under disposable
+supervisors with stub commands. They use bubblewrap for namespace isolation;
+they don't install packages or start any stock service. After populating the
+archive cache, run the isolated user-manager tests with bubblewrap:
 
 ```sh
 SGLOGIN_ROOT_RUNNER=sudo tests/check-s6-user.sh "$HOME/.cache/sglogin-artix-fixtures"

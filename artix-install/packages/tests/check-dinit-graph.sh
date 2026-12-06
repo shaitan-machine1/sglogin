@@ -21,11 +21,9 @@ stage_dinit_cohort "$recipes" "$cache" "$stage"
 
 src=$work/recipes
 build=$src/dinit/system-services
-marker=s6/system-services/logind-seat-marker
-mkdir -p "$build" "$src/$marker"
+mkdir -p "$build"
 cp LICENSE "$src/"
-cp -a "$marker/prepare" "$src/$marker/"
-cp -a dinit/system-services/{PKGBUILD,sessiond,seat-contextd,seat-deviced,seat-powerd,logind-compat,greetd} "$build/"
+cp -a dinit/system-services/{PKGBUILD,sessiond,seat-contextd,seat-deviced,seat-powerd,seat-service-providers,logind-compat,greetd} "$build/"
 (cd "$build" && PKGDEST="$build" makepkg --cleanbuild --nodeps --noconfirm)
 # The checker stats command and log paths. Stand in for uninstalled SGLogin
 # payloads; no command from a service definition is executed here.
@@ -42,28 +40,48 @@ check() {
         --clearenv --setenv PATH /usr/bin --chdir / \
         /usr/bin/dinit-check --system -d /etc/dinit.d -d /usr/lib/dinit.d "$@"
 }
-# The native session service may be installed and started without any login1 package.
-bsdtar -xf "$build/"sessiond-dinit-*.pkg.tar.zst -C "$stage"
+unpack() { bsdtar -xf "$build/$1-"*.pkg.tar.zst -C "$stage"; }
+check_dep() { bsdtar -xOf "$build/$1-"*.pkg.tar.zst .PKGINFO | grep -Fx "depend = $2"; }
+# The native session service works without any login1 or seat package.
+unpack sessiond-dinit
 check sessiond
-for archive in "$build/"*.pkg.tar.zst; do
-    bsdtar -xf "$archive" -C "$stage"
+for service in sglogin-seat-group seat-contextd greetd-seat0 greetd-seat1; do
+    unpack "$service-dinit"
 done
 
 sv=$stage/etc/dinit.d
+group=seat-service-providers
+grep -qx "depends-on = $group.target" "$sv/seat-contextd"
+grep -qx 'depends-on.d = ./seat-service-providers.d' "$sv/$group.target"
+for members in none seat-deviced seat-powerd both; do
+    for provider in seat-deviced seat-powerd; do
+        rm -f -- "$sv/$provider" "$sv/$group.d/$provider"
+        if [[ $members == "$provider" || $members == both ]]; then
+            unpack "$provider-dinit"
+            [[ $(readlink "$sv/$group.d/$provider") == "../$provider" ]]
+        fi
+    done
+    check greetd-seat0 greetd-seat1
+done
+unpack logind-compat-dinit
 # Test the stock NetworkManager graph without adding a site dependency.
 check NetworkManager logind greetd-seat0 greetd-seat1
 for service in sessiond seat-contextd seat-powerd logind-compat; do
     grep -q -- '--ready-fd 3$' "$sv/$service"
     grep -qx 'ready-notification = pipefd:3' "$sv/$service"
 done
-[[ $(readlink "$sv/sessiond.d/logind-seat-marker") == ../logind-seat-marker ]]
-grep -qx 'depends-on.d = ./sessiond.d' "$sv/sessiond"
+[[ ! -e $sv/logind-seat-marker && ! -e $sv/sessiond.d/logind-seat-marker ]]
 grep -qx 'depends-on = logind-compat' "$sv/logind"
-for provider in sessiond seat-contextd seat-powerd; do
-    grep -qx "depends-on = $provider" "$sv/logind-compat"
+for dependency in sessiond seat-contextd seat-powerd; do
+    grep -qx "depends-on = $dependency" "$sv/logind-compat"
+    check_dep logind-compat-dinit "$dependency-dinit"
+done
+for greeter in greetd-seat{0,1}; do
+    [[ $(grep -E '^(depends-on|waits-for|depends-ms)' "$sv/$greeter") == 'depends-on = seat-contextd' ]]
 done
 for provider in seat-deviced seat-powerd; do
     ! grep -Eq '^depends-on.*seat-contextd' "$sv/$provider" || exit 1
 done
 [[ ! -e $stage/usr/lib/udev/rules.d/74-multiseatd-vts.rules ]]
-echo 'Artix dinit graph checked (no services started)'
+echo 'Artix dinit graph checked (no stock service executed)'
+PATH="$stage/usr/bin:$PATH" python3 tests/check-provider-startup.py dinit "$sv"

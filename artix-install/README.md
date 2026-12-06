@@ -99,19 +99,34 @@ if needed. Test a fresh greetd login and logout back to ReGreet, and test a fres
 SSH login if you use SSH. Keep the original recovery login open until both the
 login setup and rollback path are verified.
 
+`seat-contextd` starts the installed providers through `seat-service-providers`
+(`seat-service-providers.target` on dinit). No manual provider sequencing is
+needed. Contextd is ready once it owns its VTs and D-Bus API. A client opening
+an unavailable provider waits within its six-second request deadline.
+
+Greetd waits only for `seat-contextd`. Start `sessiond` for PAM runtime and
+user-manager readiness, or start `logind` to also get login1 compatibility.
+If the first seated connection needs D-Bus `at_console` policy, wait for
+`logind` before starting greetd. Enabling both at boot doesn't order them;
+the marker is guaranteed before login1 appears, not before the first login.
+
+When upgrading, remove the obsolete `state_dir` key from a locally modified
+`/etc/sessiond.conf` (see the new `.pacnew`, if present) before restarting
+sessiond. Remove any old explicit boot selection for `logind-seat-marker`;
+`logind-compatd` now creates `/run/systemd/seats/` itself.
+
 ### s6
 
-Import the new service definitions without enabling them. Start both providers
-before `seat-contextd`: it waits for every installed provider socket. `logind`
-is the stock bundle name, now containing `logind-compat`.
+If an older s6 set explicitly enables `logind-seat-marker`, disable that entry
+with `sudo s6 set disable logind-seat-marker` before syncing away the old
+definition. Import the new definitions without enabling them. `logind` is the
+stock bundle name, now containing `logind-compat`.
 
 ```sh
 sudo s6 repo sync
 sudo s6 set commit
 sudo s6 live install
-sudo s6 live start seat-deviced seat-powerd
 sudo s6 live start seat-contextd
-sudo s6 live start sessiond
 sudo s6 live start logind
 sudo s6 live start greetd-seat0
 sudo s6 live status
@@ -120,8 +135,7 @@ sudo s6 live status
 After the live test passes, explicitly select the boot services:
 
 ```sh
-sudo s6 set enable seat-deviced seat-powerd seat-contextd logind-seat-marker \
-  sessiond logind-compat logind greetd-seat0
+sudo s6 set enable -p logind greetd-seat0
 sudo s6 set check
 sudo s6 apply
 sudo s6 live status
@@ -129,19 +143,29 @@ sudo s6 live status
 
 If the check reports missing Artix infrastructure, inspect and enable the
 required stock services explicitly before applying. Do not apply an
-inconsistent set. For **boot-only** setup, run `s6 repo sync`, `s6 set enable`,
-and `s6 set check` as above, then run `sudo s6 set commit` and
-`sudo s6 live install` **instead of `s6 apply`**. This installs the new boot
-set without starting newly enabled services. Do not run the live start commands
-in that case.
+inconsistent set. After installing or removing a provider service package,
+sync the repository, pull dependencies again, check the set and install the
+new compiled database. Package installation alone doesn't update either graph.
+For **boot-only** setup, run `s6 repo sync`, `s6 set enable -p`, and `s6 set check`
+as above, then run `sudo s6 set commit` and `sudo s6 live install` **instead of
+`s6 apply`**. This doesn't start newly enabled services, but a live database
+switch can still stop services such as NetworkManager. Run it from the local
+recovery TTY, not over SSH alone. Check the installed boot database before
+rebooting:
+
+```sh
+readlink -f /etc/s6/rc/compiled
+sudo s6-rc-db -c /etc/s6/rc/compiled contents default
+```
 
 ### dinit
 
+If you explicitly enabled the old `logind-seat-marker`, disable it before
+upgrading. If the definition has already gone, remove only its stale boot
+symlink from the directory where you enabled it.
+
 ```sh
-sudo dinitctl start seat-deviced
-sudo dinitctl start seat-powerd
 sudo dinitctl start seat-contextd
-sudo dinitctl start sessiond
 sudo dinitctl start logind
 sudo dinitctl start greetd-seat0
 sudo dinitctl list
@@ -150,17 +174,21 @@ sudo dinitctl list
 After the live test passes:
 
 ```sh
-for service in seat-deviced seat-powerd seat-contextd sessiond logind greetd-seat0; do
+for service in logind greetd-seat0; do
     sudo dinitctl enable "$service" || break
 done
 ```
 
 For **boot-only** setup, skip the start commands and use
 `sudo dinitctl --offline enable "$service"` in that loop. The `logind` target
-requires the ready `logind-compat` process; `sessiond` pulls in the seat marker.
-Use `sudo dinitctl catlog SERVICE` to inspect startup errors. Leave stock
-`networkmanager-dinit` unmodified; NetworkManager also watches for login1 to
-appear after startup.
+requires the ready `logind-compat` process, which pulls in `sessiond`,
+`seat-contextd`, and `seat-powerd`. If providers change after the provider
+target is loaded, reload `seat-service-providers.target` or boot the updated
+graph. A reload isn't a restart: to apply the new startup ordering, stop and
+restart the dependent services in a recovery session, or reboot. Use
+`sudo dinitctl catlog SERVICE` to inspect startup errors. Leave stock
+`networkmanager-dinit` unmodified; NetworkManager watches for login1 to appear
+after startup.
 
 ### Reboot and verify
 
@@ -241,9 +269,10 @@ configuration.
 
 2. Stop and disable the SGLogin system services you enabled, with the greeter
    and login1 consumers first. On s6, remove `greetd-seat0`, `logind`,
-   `logind-compat`, `sessiond`, `logind-seat-marker`, and the three seat daemons
-   from the boot set, check it, then apply. On dinit, disable the services in
-   the enable loop above and stop them in reverse startup order, checking for
+   `logind-compat`, `sessiond`, and the three seat daemons from the boot set
+   if selected, check it, then apply. On dinit, disable `greetd-seat0` and
+   `logind`, and any separately enabled SGLogin daemon. Stop greetd and login1
+   consumers before the seat/session daemons, checking for
    any remaining `logind-compat` process. Disable the `logind` target even if
    it is already stopped; stock `elogind-dinit` owns its own boot link.
    Temporarily disable other services that depend on the outgoing stack if

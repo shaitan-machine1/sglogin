@@ -1,12 +1,12 @@
 pkgbase=multiseatd
 pkgname=(seat-contextd seat-deviced seat-powerd)
 pkgver=0.1.0
-pkgrel=6
+pkgrel=7
 arch=(x86_64)
 url='https://github.com/shaitan-machine1/multiseatd'
 license=(GPL-3.0-only MIT)
 makedepends=(cargo git rust acl dbus udev)
-_commit=0c7e09d3d07fc02caa203a5a8ea0e4029a6f3718
+_commit=4356ebddeca046fac405cf0abde5107fa9b4d4cb
 source=("git+https://github.com/shaitan-machine1/multiseatd.git#commit=$_commit")
 sha256sums=('SKIP')
 

@@ -1,6 +1,6 @@
 pkgbase = sglogin-system-services-dinit
 	pkgver = 0.1.0
-	pkgrel = 2
+	pkgrel = 3
 	url = https://github.com/shaitan-machine1/sglogin
 	arch = any
 	license = GPL-3.0-only
@@ -18,12 +18,14 @@ pkgname = seat-contextd-dinit
 	depends = dinit
 	depends = dinit-rc
 	depends = seat-contextd
+	depends = sglogin-seat-group-dinit
 
 pkgname = seat-deviced-dinit
 	pkgdesc = All-seat device broker and ACL dinit service
 	depends = dinit
 	depends = dinit-rc
 	depends = seat-deviced
+	depends = sglogin-seat-group-dinit
 
 pkgname = seat-powerd-dinit
 	pkgdesc = Machine-wide native power and backlight dinit service with readiness notification
@@ -31,10 +33,10 @@ pkgname = seat-powerd-dinit
 	depends = dinit
 	depends = dinit-rc
 	depends = seat-powerd
+	depends = sglogin-seat-group-dinit
 
 pkgname = logind-compat-dinit
 	pkgdesc = dinit logind target and scoped SGLogin login1 service
-	depends = coreutils
 	depends = dbus-dinit
 	depends = dinit
 	depends = dinit-rc
@@ -55,7 +57,6 @@ pkgname = greetd-seat0-dinit
 	depends = dinit-rc
 	depends = greetd-multiseatd
 	depends = seat-contextd-dinit
-	depends = seat-deviced-dinit
 	provides = init-greetd
 	conflicts = init-greetd
 	conflicts = init-sddm
@@ -66,4 +67,7 @@ pkgname = greetd-seat1-dinit
 	depends = dinit-rc
 	depends = greetd-multiseatd
 	depends = seat-contextd-dinit
-	depends = seat-deviced-dinit
+
+pkgname = sglogin-seat-group-dinit
+	pkgdesc = dinit target for installed SGLogin seat service providers
+	depends = dinit

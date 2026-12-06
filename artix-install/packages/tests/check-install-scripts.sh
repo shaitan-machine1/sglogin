@@ -93,7 +93,7 @@ case $PWD in
     */multiseatd) set -- seat-contextd seat-powerd seat-deviced ;;
     */system-services)
         init=${PWD%/*}; init=${init##*/}
-        set -- "sessiond-$init" "seat-contextd-$init" "seat-powerd-$init" "seat-deviced-$init" \
+        set -- "sglogin-seat-group-$init" "sessiond-$init" "seat-contextd-$init" "seat-powerd-$init" "seat-deviced-$init" \
             "logind-compat-$init" "greetd-seat0-$init" "greetd-seat1-$init" ;;
     */s6/user/service-manager) set -- s6-user-service-manager ;;
     */dinit/user/service-manager) set -- dinit-user-service-manager ;;
@@ -142,7 +142,7 @@ grep -Fxq -- '-S --needed --asdeps --confirm -- ninja s6-rc' "$fixture/log"
 grep -Eq '\bs6-linux-init\b' "$fixture/deptest"
 if grep -Eq '\b(cage|greetd-regreet|seat-contextd|user-service-manager)\b' "$fixture/deptest"; then exit 1; fi
 [[ -s $manifest ]]
-for name in dbus-s6-user sglogin-s6-frontend pipewire-s6-user greetd-regreet; do
+for name in dbus-s6-user sglogin-s6-frontend pipewire-s6-user greetd-regreet sglogin-seat-group-s6; do
     grep -Fxq "$name" < <(tr ' ' '\n' < "$manifest")
 done
 if grep -Exq 'base|cage|niri|greetd-seat1-s6|ninja|s6-rc|transitive-build-dependency' \
@@ -153,7 +153,7 @@ cmp "$fixture/expected" "$manifest"
 [[ $(wc -l < "$fixture/log") == 4 ]]
 for name in cage ninja s6-rc transitive-build-dependency; do grep -Fxq "$name" "$fixture/db"; done
 grep -Fxq s6-frontend "$fixture/db"
-if grep -Exq 'greetd-regreet|sglogin-s6-frontend' "$fixture/db"; then exit 1; fi
+if grep -Exq 'greetd-regreet|sglogin-s6-frontend|sglogin-seat-group-s6' "$fixture/db"; then exit 1; fi
 
 printf 'dinit\n' > "$fixture/comm"
 printf '%s\n' base cage elogind elogind-dinit libelogind ninja > "$fixture/db"
@@ -169,6 +169,7 @@ mv "$manifest" "$fixture/s6-packages-list"
 printf 'y\n2\n2\n' | run "$install_dir/install.sh"
 [[ -s $manifest ]]
 [[ $(wc -l < "$fixture/log") == 1 ]]
+grep -Fxq sglogin-seat-group-dinit < <(tr ' ' '\n' < "$manifest")
 grep -Eq '^-U .*fixture.invalid/dbus-dinit-user.*fixture.invalid/pipewire-pulse-dinit.*fixture.invalid/wireplumber-dinit' "$fixture/log"
 grep -Eq '\bninja\b' "$fixture/deptest"
 if grep -Eq '\b(s6-rc|s6-linux-init)\b' "$fixture/deptest"; then exit 1; fi
