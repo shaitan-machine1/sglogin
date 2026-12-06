@@ -94,8 +94,19 @@ dbus-send --system --print-reply --dest=org.freedesktop.DBus \
 If it reports `true` before you have started SGLogin, identify the owner. If
 you can't safely release the name, skip the live test, use the boot-only
 commands for your init, reboot, and test then. Don't run two login1 providers.
-When starting greetd, the display may switch to VT7. Return to your recovery TTY
-if needed. Test a fresh greetd login and logout back to ReGreet, and test a fresh
+When starting greetd, the display may switch to VT7. The packaged `cage -s`
+allows `Ctrl+Alt+Fn` to request a switch through seat-deviced on seat0. An
+unused reserved VT (such as VT9) is a text console with working kernel VT
+shortcuts, but no login prompt. If Cage exits, VT7 returns to that idle mode
+once seat-contextd confirms device withdrawal. If the shortcut still fails,
+use the recovery shell over SSH to inspect the service logs; a privileged
+`chvt` to your recovery TTY requests a switch but does not bypass the device
+withdrawal barrier. Upgrade `seat-contextd`, `seat-deviced`, and `libseat`
+together and verify the new versions are running before testing. Software-only
+VM graphics may need a local renderer setting for Cage; a working VT switch
+does not prove that Cage can render.
+
+Test a fresh greetd login and logout back to ReGreet, and test a fresh
 SSH login if you use SSH. Keep the original recovery login open until both the
 login setup and rollback path are verified.
 
