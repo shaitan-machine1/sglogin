@@ -1,9 +1,8 @@
 # Install SGLogin on Artix Linux
 
-This guide:
-- configures a single seat on an existing Artix system running **s6** or **dinit**.
-- assumes you have installed Artix Linux manually and know what services/packages you have, and are able to operate on your init system.
-- 
+This guide configures a single seat on an existing Artix system running **s6** or **dinit**.
+
+This is all **experimental** and may **break your system**. It is intended for people who are interested in the project, are curious to try out, or want to ship it in their distro. This guide assumes you **know what you are doing**. If you don't know what you are doing, then at least use a disposable VM.
 
 ## 1. Prepare and install the packages
 
