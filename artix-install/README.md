@@ -12,7 +12,7 @@ Switch to VT 1-6, outside of 7-12. Let's say you pick VT2.
 
 If you use system services that depend on elogind, I recommend temporarily disabling them to avoid problems with your init system services.
 
-You will need internet connection, so if you use network manager, I suggest to temporarily disable its service and use something that doesn't depend on Elogind, for example Connman:
+You will need internet connection, so if you use network manager, I suggest to temporarily disable its service and use something that doesn't depend on Elogind, for example Connman. After installation, you can uninstall connman and bring back network manager:
 
 ```sh
 sudo pacman -S connman connman-<your-init>
