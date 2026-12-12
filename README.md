@@ -61,7 +61,7 @@ It is tempting to conflate **login session** and **seat session** like Logind do
 - A **login session** associates a user login with the processes started from it. You log in, every process you start from there belongs to your login session. [Turnstile] (partially) and [Sessiond] handle that.
 - A **seat session** associates a client with a seat. After you start your login session, you start a compositor that connects to a device broker - this is where a **seat session** between compositor and device broker starts. [Seatd] and [Seat-deviced] provide that.
 
-To avoid confusion, SGLogin calls seat session **seat context**.
+To avoid confusion, SGLogin calls seat session **seat context**(maybe I'll change this name).
 
 ---
 
