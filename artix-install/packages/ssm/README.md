@@ -35,6 +35,15 @@ dinitctl --user disable noctalia
 
 Selections are local to each desktop's `$XDG_CONFIG_HOME/dinit.d/ssm` directory
 (or `~/.config/dinit.d/ssm`). Optional services are not enabled automatically.
+
+Every Niri SSM service that runs a command, including optional services, must
+set `working-dir = $HOME` in its Dinit service definition. Add the same line to
+user-defined process and scripted services. Internal services don't run a
+process and don't need it. Dinit defaults to the directory containing each
+service definition, regardless of where `dinit --user` starts. Setting this
+explicitly also gives applications launched by Niri the usual home directory
+unless they choose a different one.
+
 A failed optional service does not end the login. An unrecoverable core stop,
 including failure before readiness, shuts down the whole login even if audio
 or another optional service is running. Use the desktop's normal committed

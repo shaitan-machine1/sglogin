@@ -1,4 +1,5 @@
 type = process
+working-dir = $HOME
 command = $SSM_ENTRY/launch-niri
 ready-notification = pipevar:NOTIFY_FD
 depends-on = private-bus

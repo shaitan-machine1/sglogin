@@ -1,4 +1,5 @@
 type = process
+working-dir = $HOME
 command = /usr/bin/without-seat -- /usr/bin/pipewire-pulse
 depends-on = pipewire
 restart = false

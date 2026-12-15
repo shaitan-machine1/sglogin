@@ -1,4 +1,5 @@
 type = process
+working-dir = $HOME
 command = /usr/bin/without-seat --keep-notify-fd -- $SSM_ENTRY/launch-bus
 ready-notification = pipevar:NOTIFY_FD
 depends-on = xdisplay

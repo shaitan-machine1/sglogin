@@ -10,6 +10,7 @@ The fixture uses a socketpair, not a live broker, DRM/input, PAM, or power.
 """
 import json
 import os
+import re
 import shutil
 import signal
 import socket
@@ -159,9 +160,25 @@ set -eu
 exec {without} "$@"
 ''')
     path.chmod(0o755)
+    probe = fake / 'check-home'
+    probe.write_text('''#!/usr/bin/bash
+set -eu
+[[ . -ef $HOME ]] || { printf '%s started in %s, not %s\\n' "$1" "$PWD" "$HOME" >&2; exit 78; }
+: > "$XDG_RUNTIME_DIR/$1"
+shift
+exec "$@"
+''')
+    probe.chmod(0o755)
     for file in (root / 'ssm').rglob('*'):
         if file.is_file():
             text = file.read_text().replace('/usr/share/dinit.d/ssm', str(root / 'ssm'))
+            # Probe the entry cwd before the command can change it. Include
+            # scripted stop commands and optional services, but not Plasma.
+            relative = file.relative_to(root / 'ssm')
+            if relative.parts[0] == 'niri' or len(relative.parts) == 1:
+                text = re.sub(r'^(command|stop-command) = ',
+                              lambda match: f'{match[0]}{probe} cwd-{file.name}-{match[1]} ',
+                              text, flags=re.M)
             text = text.replace('/usr/bin/without-seat', str(without))
             for exe in fake.iterdir():
                 for prefix in ('/usr/bin', '/usr/lib'):
@@ -190,6 +207,7 @@ def verify_activation(session, lock):
 
 def check_graphs(root, dinit, source, without):
     stage(source, root, without)
+    (root / 'home').mkdir(mode=0o700)
     env = os.environ | {'PATH': f'{dinit}:{os.environ["PATH"]}', 'XDG_CONFIG_HOME': str(root / 'config'),
                         'XDG_DATA_DIRS': str(root / 'data'), 'HOME': str(root / 'home'),
                         'DBUS_SYSTEM_BUS_ADDRESS': f'unix:path={root}/nonexistent-system-bus',
@@ -219,6 +237,10 @@ def check_graphs(root, dinit, source, without):
         verify_activation(a, lock_a)
         a.ctl('enable', 'pipewire-session')
         a.ctl('enable', 'noctalia', check=False)
+        for service in ('niri', 'private-bus', 'session-watch', 'xdisplay', 'noctalia',
+                        'pipewire', 'pipewire-pulse', 'wireplumber'):
+            marker = a.root / f'cwd-{service}-command'
+            wait_for(marker.exists, f'{service} starting in HOME')
         assert a.ready(), a.log.read_text()
         b = start('niri')
         wait_for(b.ready, 'second compositor readiness')
@@ -228,6 +250,7 @@ def check_graphs(root, dinit, source, without):
         wait_for(lambda: b.ctl('is-started', 'wireplumber', check=False).returncode == 0,
                  'persisted optional audio selection')
         a.end()
+        assert (a.root / 'cwd-xdisplay-stop-command').is_file(), a.log.read_text()
         assert not lock_a.exists() and lock_b.exists() and b.ready()
         b.ctl('disable', 'pipewire-session')
         b.ctl('enable', 'pipewire-session')
