@@ -2,9 +2,11 @@
 
 These recipes build independently installable session and seat components and a
 scoped login1 compatibility profile. Use stock Artix polkit, NetworkManager and
-UPower. Use stock Niri with the maintained C libseat and stock Noctalia with
-stock Artix `sdbus-cpp` and explicit power commands. The client library matches
-the Artix libelogind 257.16 ABI; KDE and the full login1 daemon API are not covered.
+UPower. The existing daemon-based profile can use stock Niri and Noctalia
+with the maintained C libseat. The alternative Neosession profile has separate
+[Dinit desktop entries](ssm/README.md) and pinned Niri and Plasma forks. The
+client library matches the Artix libelogind 257.16 ABI. The login1 daemon API
+is scoped; the new entries do not establish full Plasma or logind parity.
 
 Build and fixture results do not authorize changes on an installed target.
 This profile keeps stock Artix polkit and its unmodified
@@ -18,17 +20,19 @@ For installation, service commands, and rollback, see the [Artix installation gu
 
 | Recipe | Outputs |
 | --- | --- |
-| `sessiond` | Session daemon, SDK, PAM modules and sessiond PAM includes |
+| `sessiond` | `sessiond` (daemon, SDK and PAM includes) or mutually exclusive `neosession` (daemonless PAM and per-login runtime) |
 | `multiseatd` | `seat-contextd`, `seat-deviced`, `seat-powerd`; one process per daemon, not per seat |
 | `libseat` | Maintained C libseat with the seat-contextd backend; no seatd daemon |
 | `greetd` | `greetd-multiseatd`, based on upstream greetd with native context integration |
-| `logind-compat` | Scoped login1 daemon, power-only `loginctl`, and the Artix-compatible SDK and NSS module in one package |
+| `logind-compat` | Scoped login1 daemon, `loginctl` (power, locking and Neosession repair), and the Artix-compatible SDK and NSS module |
 | `s6/system-services` | `sglogin-seat-group-s6`, `sessiond-s6`, `seat-contextd-s6`, `seat-deviced-s6`, `seat-powerd-s6`, `logind-compat-s6`, and optional `greetd-seat0-s6` and `greetd-seat1-s6` |
 | `s6/user/service-manager` | `s6-user-service-manager` |
 | `s6/user/services/{dbus,pipewire}` | `dbus-s6-user`, `pipewire-s6-user` (PipeWire, PulseAudio compatibility and WirePlumber) |
 | `s6/frontend` | `sglogin-s6-frontend`, a drop-in package with the user configuration patch |
 | `dinit/system-services` | `sglogin-seat-group-dinit`, `sessiond-dinit`, `seat-contextd-dinit`, `seat-deviced-dinit`, `seat-powerd-dinit`, `logind-compat-dinit`, and optional `greetd-seat0-dinit` and `greetd-seat1-dinit` |
 | `dinit/user/service-manager` | `dinit-user-service-manager`; pair with stock Artix `dbus-dinit-user` and optional stock audio services |
+| `niri`, `kwin`, `plasma-workspace` | Pinned `niri-sglogin`, `kwin-sglogin`, and `plasma-workspace-sglogin` builds; ordinary launches and opt-in supervised modes |
+| `ssm` | `niri-ssm`, `plasma-ssm`, and separately selectable `noctalia-ssm-srv` and `pipewire-ssm-srv` |
 
 Build the three `multiseatd` outputs from the same recipe revision. The
 FD-backed `OpenService` API and the provider control protocol changed together.
@@ -44,8 +48,10 @@ This profile does not ship the retired `loginctl`, `sglogin-polkit`,
 compat package owns `/usr/bin/loginctl`, `logind-compat-s6` supplies the
 `logind` bundle membership, and stock Artix polkit needs no SGLogin patch.
 Do not run the old per-seat multiseatd processes or stock elogind alongside
-this profile. `logind-compat` requires `sessiond`, `seat-contextd`, and
-`seat-powerd`. It provides `libelogind`, `libelogind.so=0-64`, and
+this profile. `logind-compat` requires `seat-contextd` and `seat-powerd`.
+It reads the same local session inventory with either PAM profile; it neither
+requires nor starts the sessiond daemon. It provides `logind`, `libelogind`,
+`libelogind.so=0-64`, and
 `liblogind=257.16`, with matching headers, linker name, pkg-config file and
 upstream NSS module. It does not provide `libsystemd.so.0` or the stock
 elogind daemon. Its `elogind` package provide meets stock Artix
@@ -57,8 +63,9 @@ NSS file does not enable it in `nsswitch.conf`. Keep Artix `base` installed.
 ## System startup
 
 Install the system service packages for the active init, not both sets. Choose
-exactly one `user-service-manager` provider for sessiond. It can be chosen
-independently of the system init; see [s6](s6/user/service-manager/README.md)
+exactly one `user-service-manager` provider for the **daemon-based** sessiond
+profile, and enable `sessiond` separately. A provider can be chosen independently
+of the system init; see [s6](s6/user/service-manager/README.md)
 and [dinit](dinit/user/service-manager/README.md) for user service setup.
 The s6 user manager requires s6-rc 0.8.0.2 or newer. Build the patched frontend
 against the same s6-rc ABI used on the target.
@@ -110,22 +117,27 @@ owning both native power D-Bus names; `seat-deviced` doesn't notify socket
 readiness. `seat-contextd` opens control sockets on demand. A manifest can
 exist independently of a provider's init package.
 
-Each greeter depends directly only on `seat-contextd`. `logind-compat` depends
-on ready `sessiond`, `seat-contextd`, and `seat-powerd`; it has no ordering
-relative to greetd. The marker is no longer a separate service or sessiond
-prerequisite.
+Each greeter depends directly only on `seat-contextd`. The `logind-compat`
+service depends on ready `seat-contextd` and `seat-powerd`; it has no ordering
+relative to greetd or sessiond. The marker is not a separate service or
+sessiond prerequisite.
 
 The supplied greetd PAM stacks reach Artix's `system-login` stack, as do
-stock console and PAM-enabled SSH logins. Use `artix-install/pam.sh` to add one
-central `sessiond-session` include before session `pam_env`; do not add
-entrypoint-specific copies. PAM core opens locally, but optional runtime readiness can
-fail if a login races sessiond startup. Reserve VTs 7–11 for seat-contextd and
+stock console and PAM-enabled SSH logins. `artix-install/pam.sh enable sessiond`
+or `artix-install/pam.sh enable neosession` selects one central include before
+session `pam_env`; do not add entrypoint-specific copies. This branch's older
+installer and installation guide do not select this alternative profile. In the
+daemon profile, PAM opens locally, but optional runtime readiness can fail if a
+login races sessiond startup. Neosession uses no user-manager provider. Reserve
+VTs 7–11 for seat-contextd and
 leave a separate recovery VT/SSH path. These are target configuration choices,
 not effects of running a package build. The profile doesn't ship a udev rule
 for VT modes or a Weston desktop entry. A manually installed VT rule is
 not removed by upgrading the packages.
 
-Configure Noctalia without the default uncoordinated fallbacks:
+In the stock Niri login, configure Noctalia without the default uncoordinated
+fallbacks. The separate supervised Niri entry uses login1 power requests and
+its explicit Niri logout hook; it does not need a logout command override:
 
 ```toml
 [shell.session.power]

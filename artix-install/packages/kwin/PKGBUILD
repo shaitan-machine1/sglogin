@@ -1,0 +1,36 @@
+# Based on Artix kwin 6.8.3-3 (c40617db0dd70cce99a43779d701a783399e9d12).
+pkgname=kwin-sglogin
+pkgver=6.8.3
+pkgrel=1
+pkgdesc='KWin Wayland compositor with opt-in managed libseat and reserved Xwayland'
+arch=(x86_64)
+url='https://github.com/shaitan-machine1/kwin'
+license=(LGPL-2.0-or-later)
+depends=(aurorae breeze glibc iio-sensor-proxy plasma-activities kauth kcmutils
+         kcolorscheme kconfig kcoreaddons kcrash kdbusaddons kdeclarative kdecoration
+         kglobalaccel kglobalacceld kguiaddons ki18n kidletime kirigami kitemmodels
+         knewstuff knighttime knotifications kpackage kquickcharts krunner kscreenlocker
+         kservice ksvg kwayland kwidgetsaddons kwindowsystem kxmlgui lcms2 libcanberra
+         libdisplay-info libdrm libei libepoxy libevdev libgcc libinput libpipewire
+         libqaccessibilityclient-qt6 libseat libstdc++ libxcb libxcvt libxkbcommon mesa
+         milou pipewire-session-manager libplasma qt6-5compat qt6-base qt6-declarative
+         qt6-svg qt6-tools libelogind logind vulkan-icd-loader wayland xcb-util-keysyms xcb-util-wm)
+makedepends=(cmake extra-cmake-modules git kdoctools krunner plasma-wayland-protocols python
+             vulkan-headers wayland-protocols xorg-xwayland)
+optdepends=('plasma-keyboard: virtual keyboard')
+provides=("kwin=$pkgver")
+conflicts=(kwin)
+# Both Artix backports are already in this pinned source; do not apply them again.
+_commit=ef0f1cb0208a76f2323dd86d442ddb4909dfb3c4
+source=("kwin::git+$url.git#commit=$_commit")
+sha256sums=('SKIP')
+
+build() {
+  cmake -B build -S kwin -DCMAKE_INSTALL_PREFIX=/usr -DKDE_INSTALL_LIBEXECDIR=lib -DBUILD_TESTING=OFF
+  cmake --build build
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install build
+  rm -r -- "$pkgdir/usr/lib/systemd"
+}

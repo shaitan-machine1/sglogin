@@ -1,0 +1,3 @@
+[D-BUS Service]
+Name=org.kde.kded6
+Exec=/usr/share/dinit.d/ssm/plasma/activate-kded

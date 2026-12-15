@@ -1,0 +1,11 @@
+type = process
+command = $SSM_ENTRY/launch-kwin
+ready-notification = pipevar:NOTIFY_FD
+depends-on = private-bus
+restart = on-failure
+failure-conditions = process-stops
+restart-delay = 0.5
+restart-limit-count = 2
+restart-limit-interval = 30
+start-timeout = 30
+stop-timeout = 10

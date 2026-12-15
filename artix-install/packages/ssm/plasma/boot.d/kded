@@ -1,0 +1,7 @@
+type = process
+command = /usr/bin/without-seat -- /usr/bin/kded6
+depends-on = kwin
+restart = on-failure
+restart-limit-count = 2
+restart-limit-interval = 30
+stop-timeout = 10

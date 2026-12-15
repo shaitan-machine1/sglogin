@@ -2,7 +2,7 @@ pkgbase=sglogin-system-services-s6
 pkgname=(sessiond-s6 seat-contextd-s6 seat-deviced-s6 seat-powerd-s6 logind-compat-s6
          greetd-seat0-s6 greetd-seat1-s6 sglogin-seat-group-s6)
 pkgver=0.1.0
-pkgrel=10
+pkgrel=11
 arch=(any)
 url='https://github.com/shaitan-machine1/sglogin'
 license=(GPL-3.0-only)
@@ -47,7 +47,7 @@ package_seat-powerd-s6() {
 package_logind-compat-s6() {
   pkgdesc='s6 service and logind bundle membership for SGLogin login1 compatibility'
   depends=(dbus-s6 logind-compat s6-base s6-rc s6-scripts
-           seat-contextd-s6 seat-powerd-s6 sessiond-s6)
+           seat-contextd-s6 seat-powerd-s6)
   provides=(init-logind init-elogind logind-s6)
   conflicts=(init-logind init-elogind logind-s6)
   install -Dm644 /dev/null "$pkgdir/etc/s6/sv/logind/contents.d/logind-compat"

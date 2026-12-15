@@ -1,0 +1,5 @@
+[Desktop Entry]
+Type=Application
+Name=Niri (SSM)
+Comment=Niri Wayland session supervised by Dinit
+Exec=/usr/share/dinit.d/ssm/niri/run

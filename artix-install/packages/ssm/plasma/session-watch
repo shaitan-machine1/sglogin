@@ -1,0 +1,4 @@
+type = process
+command = /usr/bin/without-seat -- $SSM_ENTRY/watch-core
+restart = on-failure
+restart-limit-count = 0

@@ -1,0 +1,56 @@
+pkgbase=ssm
+pkgname=(niri-ssm plasma-ssm noctalia-ssm-srv pipewire-ssm-srv)
+pkgver=0.1.0
+pkgrel=1
+arch=(any)
+url='https://github.com/shaitan-machine1/sglogin'
+license=(GPL-3.0-only)
+
+_install_entry() {
+  local desktop=$1
+  shift
+  local root="$pkgdir/usr/share/dinit.d/ssm/$desktop" file
+  install -Dm644 "$startdir/$desktop-ssm.desktop" \
+    "$pkgdir/usr/share/wayland-sessions/$desktop-ssm.desktop"
+  for file in "$@"; do
+    install -Dm755 "$startdir/$desktop/$file" "$root/$file"
+  done
+  install -Dm755 "$startdir/shared/"{reserve-xdisplay,end-session,watch-core} -t "$root/"
+  install -Dm644 "$startdir/$desktop/"{desktop-boot,desktop-ready,session-watch,user-boot} -t "$root/"
+  install -Dm644 "$startdir/$desktop/boot.d/"* -t "$root/boot.d/"
+  install -Dm644 "$startdir/README.md" "$pkgdir/usr/share/doc/$pkgname/README.md"
+  install -Dm644 "$startdir/../LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
+
+package_niri-ssm() {
+  pkgdesc='Dinit-supervised Niri login with a private session bus and authenticated Xwayland'
+  depends=(bash coreutils dbus 'dinit>=0.23.0' grep niri-sglogin
+           'seat-contextd>=0.1.0-10' 'seat-deviced>=0.1.0-10' 'xwayland-satellite>=0.8.3')
+  _install_entry niri run launch-bus launch-niri
+}
+
+package_plasma-ssm() {
+  pkgdesc='Dinit-supervised Plasma login with a private session bus, XSMP and authenticated Xwayland'
+  depends=(bash coreutils dbus 'dinit>=0.23.0' grep kded kwin-sglogin plasma-desktop plasma-workspace-sglogin
+           polkit-kde-agent powerdevil 'seat-contextd>=0.1.0-10' 'seat-deviced>=0.1.0-10' xorg-xwayland)
+  optdepends=('xdg-desktop-portal-kde: enables Plasma portal activation alongside the portal frontend')
+  _install_entry plasma run launch-bus launch-kwin launch-ksmserver activate-kded wait-for-bus-name
+  local root="$pkgdir/usr/share/dinit.d/ssm/plasma"
+  install -Dm644 "$startdir/plasma/"{bus.conf,desktop-extras,kded-ready,ksmserver-ready,plasma-polkit,plasma-powerdevil} -t "$root/"
+  install -Dm644 "$startdir/plasma/activation/org.kde.kded6.service" -t "$root/activation/"
+}
+
+package_noctalia-ssm-srv() {
+  pkgdesc='Selectable Noctalia shell service for a Dinit desktop entry'
+  depends=(noctalia logind)
+  install -Dm644 "$startdir/optional/noctalia" "$pkgdir/usr/share/dinit.d/ssm/noctalia"
+  install -Dm644 "$startdir/../LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
+
+package_pipewire-ssm-srv() {
+  pkgdesc='Selectable audio services for a Dinit desktop entry'
+  depends=(pipewire wireplumber pipewire-pulse)
+  install -Dm644 "$startdir/optional/"{pipewire-session,pipewire,wireplumber,pipewire-pulse} \
+    -t "$pkgdir/usr/share/dinit.d/ssm/"
+  install -Dm644 "$startdir/../LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

@@ -1,0 +1,55 @@
+# Dinit desktop sessions
+
+Select **Niri (SSM)** or **Plasma (SSM)** in a seat-aware greetd login. These
+entries require the Neosession PAM profile, running seat services, and a
+maintained libseat with inherited-stream support. Installing an entry does not
+select a PAM profile or start a system service. A `logind` virtual provider is
+not proof that it can resolve Neosession logins; the scoped SGLogin provider is
+the intended implementation. Do not run the `sessiond` daemon on the same
+containment domain with Neosession.
+
+Each login runs its own user Dinit and private D-Bus. The compositor gets a fresh
+stream via `with-device`; the bus, optional services and stock Plasma processes
+start via `without-seat`. These wrappers do not make Dinit a sandbox. Do not
+share the Dinit control socket, seat authority descriptor, or X11/ICE cookies
+across logins. Do not launch another Xwayland satellite from the Niri config
+when using the Xwayland-enabled entry.
+
+From a terminal **in that login**:
+
+```sh
+dinitctl --user list
+dinitctl --user enable pipewire-session
+dinitctl --user enable noctalia       # for Niri, if installed
+dinitctl --user disable noctalia
+```
+
+Selections are local to each desktop's `$XDG_CONFIG_HOME/dinit.d/ssm` directory
+(or `~/.config/dinit.d/ssm`). Optional services are not enabled automatically.
+A failed optional service does not end the login. An unrecoverable core stop,
+including failure before readiness, shuts down the whole login even if audio
+or another optional service is running. Use the desktop's normal committed
+logout or the login-local `end-session` helper, not a standalone compositor
+kill. Neosession drains remaining runtime processes after Dinit exits.
+
+Niri reports readiness after binding both local Wayland and IPC endpoints and
+preparing authenticated on-demand Xwayland. Plasma starts KWin explicitly in
+DRM managed-libseat mode; the entry waits for KDED and KSMServer to dispatch on
+the private bus before starting the shell. The entry depends on stock
+`plasma-desktop` for its desktop shell package and panel components. The shell and ActivityManager bus
+checks do not prove that panels are rendered or that the seat is foreground.
+The Plasma bus redirects only KDED activation to its existing Dinit service;
+normal Plasma activations use their stock definitions. This is not a complete
+stock `startplasma` environment: it does not run `plasma-workspace/env/*.sh`,
+general XDG autostart or saved-session restoration, create/update `kdedefaults`,
+or enable systemd scopes, the splash, X11 KDED or X11 tray/menu bridges.
+
+The X11 number is reserved in `/tmp` until the compositor stops. A failed
+reservation is rolled back; a stale name, socket or uncertain lock is not
+adopted or deleted automatically. After a manager crash, a fresh login skips
+occupied numbers. Before manually removing stale entries, independently verify
+that the owning manager instance has exited and both filesystem and abstract
+listeners are absent. A PID alone is not proof. KSMServer likewise fails closed
+on an occupied explicit ICE socket; a failed login's runtime is cleaned by PAM
+or exact Neosession reconciliation, not by unlinking arbitrary endpoints at
+startup.

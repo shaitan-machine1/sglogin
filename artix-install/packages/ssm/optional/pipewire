@@ -1,0 +1,4 @@
+type = process
+command = /usr/bin/without-seat -- /usr/bin/pipewire
+restart = false
+stop-timeout = 5

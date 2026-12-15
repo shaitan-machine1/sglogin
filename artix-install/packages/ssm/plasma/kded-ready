@@ -1,0 +1,6 @@
+type = scripted
+command = /usr/bin/without-seat -- $SSM_ENTRY/wait-for-bus-name org.kde.kded6
+depends-on = kded
+restart = on-failure
+start-timeout = 20
+options = start-interruptible

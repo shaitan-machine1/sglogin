@@ -1,0 +1,4 @@
+type = internal
+restart = false
+depends-on.d = ./boot.d
+depends-on = desktop-ready

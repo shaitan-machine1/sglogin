@@ -1,0 +1,7 @@
+type = process
+command = $SSM_ENTRY/launch-niri
+ready-notification = pipevar:NOTIFY_FD
+depends-on = private-bus
+restart = false
+start-timeout = 30
+stop-timeout = 10

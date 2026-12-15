@@ -1,0 +1,3 @@
+type = internal
+restart = false
+waits-for.d = ./boot.d

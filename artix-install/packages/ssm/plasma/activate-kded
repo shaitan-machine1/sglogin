@@ -1,0 +1,4 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-only
+: "${XDG_RUNTIME_DIR:?missing session runtime directory}"
+exec dinitctl --user --socket-path "$XDG_RUNTIME_DIR/dinitctl" wake kded

@@ -1,12 +1,12 @@
 pkgbase=multiseatd
 pkgname=(seat-contextd seat-deviced seat-powerd)
 pkgver=0.1.0
-pkgrel=9
+pkgrel=10
 arch=(x86_64)
 url='https://github.com/shaitan-machine1/multiseatd'
 license=(GPL-3.0-only)
 makedepends=(cargo git rust acl dbus udev)
-_commit=2ca860554ae51adbef9473740b288d1ceb2740fa
+_commit=8b979f0650c698e70c0dcba24fb7783473874250
 source=("git+https://github.com/shaitan-machine1/multiseatd.git#commit=$_commit")
 sha256sums=('SKIP')
 
@@ -21,6 +21,7 @@ package_seat-contextd() {
   cd multiseatd
   install -Dm755 target/release/seat-contextd "$pkgdir/usr/bin/seat-contextd"
   install -Dm755 target/release/without-seat "$pkgdir/usr/bin/without-seat"
+  install -Dm755 target/release/with-device "$pkgdir/usr/bin/with-device"
   install -d -m755 "$pkgdir/etc/seat-contextd/manifest"
   install -Dm644 seat-contextd/dist/dbus/org.SGLogin.SeatContextd.conf "$pkgdir/usr/share/dbus-1/system.d/org.SGLogin.SeatContextd.conf"
   install -Dm644 seat-contextd/crates/lib-seat-context/dbus/org.SGLogin.SeatContextd.Manager.xml "$pkgdir/usr/share/dbus-1/interfaces/org.SGLogin.SeatContextd.Manager.xml"

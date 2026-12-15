@@ -1,0 +1,5 @@
+type = process
+command = /usr/bin/without-seat -- /usr/lib/polkit-kde-authentication-agent-1
+depends-on = desktop-ready
+restart = false
+stop-timeout = 5

@@ -1,0 +1,6 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-only
+set -eu
+: "${SESSION_MANAGER:?missing ICE address}"
+: "${ICEAUTHORITY:?missing ICE authority path}"
+exec /usr/bin/ksmserver --ice-address "$SESSION_MANAGER" --ice-authority "$ICEAUTHORITY"

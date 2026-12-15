@@ -1,0 +1,16 @@
+#!/usr/bin/bash
+# SPDX-License-Identifier: GPL-3.0-only
+set -euo pipefail
+export LC_ALL=C
+: "${DBUS_SESSION_BUS_ADDRESS:?missing private bus address}"
+bus=(/usr/bin/dbus-send --bus="$DBUS_SESSION_BUS_ADDRESS" --print-reply --reply-timeout=250)
+# Probe unique owners to check that their dispatch loops answer, without
+# triggering activation of any names these services are expected to acquire.
+for name in "$@"; do
+    until owner=$("${bus[@]}" --dest=org.freedesktop.DBus /org/freedesktop/DBus \
+                  org.freedesktop.DBus.GetNameOwner "string:$name" 2>/dev/null) \
+        && [[ $owner =~ \"(:[0-9]+\.[0-9]+)\" ]] \
+        && "${bus[@]}" --dest="${BASH_REMATCH[1]}" / org.freedesktop.DBus.Peer.Ping >/dev/null 2>&1; do
+        sleep 0.1
+    done
+done

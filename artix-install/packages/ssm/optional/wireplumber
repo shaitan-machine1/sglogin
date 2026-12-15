@@ -1,0 +1,5 @@
+type = process
+command = /usr/bin/without-seat -- /usr/bin/wireplumber
+depends-on = pipewire
+restart = false
+stop-timeout = 5

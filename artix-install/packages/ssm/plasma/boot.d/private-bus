@@ -1,0 +1,7 @@
+type = process
+command = /usr/bin/without-seat --keep-notify-fd -- $SSM_ENTRY/launch-bus
+ready-notification = pipevar:NOTIFY_FD
+depends-on = xdisplay
+restart = false
+start-timeout = 10
+stop-timeout = 5

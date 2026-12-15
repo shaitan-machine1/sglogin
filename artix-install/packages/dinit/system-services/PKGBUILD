@@ -2,7 +2,7 @@ pkgbase=sglogin-system-services-dinit
 pkgname=(sessiond-dinit seat-contextd-dinit seat-deviced-dinit seat-powerd-dinit
          logind-compat-dinit greetd-seat0-dinit greetd-seat1-dinit sglogin-seat-group-dinit)
 pkgver=0.1.0
-pkgrel=3
+pkgrel=4
 arch=(any)
 url='https://github.com/shaitan-machine1/sglogin'
 license=(GPL-3.0-only)
@@ -51,7 +51,7 @@ package_seat-powerd-dinit() {
 package_logind-compat-dinit() {
   pkgdesc='dinit logind target and scoped SGLogin login1 service'
   depends=(dbus-dinit dinit dinit-rc logind-compat
-           seat-contextd-dinit seat-powerd-dinit sessiond-dinit)
+           seat-contextd-dinit seat-powerd-dinit)
   provides=(init-logind init-elogind logind-dinit)
   conflicts=(init-logind init-elogind logind-dinit)
   _install_services logind-compat logind-compat logind

@@ -1,0 +1,5 @@
+type = internal
+restart = false
+depends-on = pipewire
+waits-for = wireplumber
+waits-for = pipewire-pulse

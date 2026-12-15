@@ -1,0 +1,6 @@
+type = scripted
+command = /usr/bin/without-seat -- $SSM_ENTRY/reserve-xdisplay start
+stop-command = /usr/bin/without-seat -- $SSM_ENTRY/reserve-xdisplay stop
+restart = false
+start-timeout = 10
+stop-timeout = 5

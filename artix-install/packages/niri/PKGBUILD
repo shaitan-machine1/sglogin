@@ -1,0 +1,66 @@
+# Based on Artix niri 26.04-1 (3ac889df64acf260df179aa1715696348b9caa66).
+pkgname=niri-sglogin
+pkgver=26.04
+pkgrel=1
+pkgdesc='Niri Wayland compositor with opt-in supervised login endpoints'
+arch=(x86_64)
+url='https://github.com/shaitan-machine1/niri'
+license=(GPL-3.0-or-later)
+depends=(cairo dbus glib2 glibc libdisplay-info libgcc libinput libpipewire libseat
+         libxkbcommon mesa pango pixman xdg-desktop-portal-impl)
+makedepends=(clang git rust)
+optdepends=(
+  'alacritty: a suggested GPU-accelerated terminal emulator'
+  'bash: for niri-session script'
+  'fuzzel: a suggested Wayland application launcher'
+  'mako: a suggested Wayland notification daemon'
+  'org.freedesktop.secrets: for apps to rely on secrets portal'
+  'swaybg: a suggested Wayland wallpaper tool'
+  'swaylock: a suggested Wayland screen locker'
+  'waybar: a suggested Wayland customizable desktop bar'
+  'xwayland-satellite: for running X11 apps in Xwayland'
+  'xdg-desktop-portal-gtk: a suggested XDG desktop portal'
+  'xdg-desktop-portal-gnome: a portal required for screencasting'
+)
+provides=("niri=$pkgver" wayland-compositor)
+conflicts=(niri)
+_commit=561a43ba1b6d780fe40b6c34ae9093a367cbb4e3
+source=("niri::git+$url.git#commit=$_commit")
+sha256sums=('SKIP')
+_niri_features=(--no-default-features --features 'dbus xdp-gnome-screencast')
+
+prepare() {
+  cd niri
+  cargo fetch --locked --target "$(rustc --print host-tuple)"
+  sed -i 's@^Exec=niri-session$@Exec=dbus-launch --exit-with-session niri --session@' resources/niri.desktop
+}
+
+build() {
+  cd niri
+  export NIRI_BUILD_COMMIT=${_commit:0:7}
+  export CFLAGS+=" -ffat-lto-objects"
+  cargo build --frozen --release "${_niri_features[@]}"
+  local shell
+  for shell in bash fish zsh; do
+    target/release/niri completions "$shell" > "$shell-completions"
+  done
+}
+
+check() (
+  cd niri
+  export XDG_RUNTIME_DIR=$(mktemp -d)
+  trap 'rmdir -- "$XDG_RUNTIME_DIR"' EXIT
+  export RAYON_NUM_THREADS=1
+  cargo test --workspace --exclude niri-visual-tests --frozen "${_niri_features[@]}"
+)
+
+package() {
+  cd niri
+  install -Dm755 target/release/niri resources/niri-session -t "$pkgdir/usr/bin/"
+  install -Dm644 resources/niri.desktop -t "$pkgdir/usr/share/wayland-sessions/"
+  install -Dm644 resources/niri-portals.conf -t "$pkgdir/usr/share/xdg-desktop-portal/"
+  install -Dm644 resources/default-config.kdl README.md -t "$pkgdir/usr/share/doc/$pkgname/"
+  install -Dm644 bash-completions "$pkgdir/usr/share/bash-completion/completions/niri"
+  install -Dm644 fish-completions "$pkgdir/usr/share/fish/vendor_completions.d/niri.fish"
+  install -Dm644 zsh-completions "$pkgdir/usr/share/zsh/site-functions/_niri"
+}
