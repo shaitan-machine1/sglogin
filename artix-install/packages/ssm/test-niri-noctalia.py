@@ -79,11 +79,23 @@ xwayland-satellite {{ path "{args.satellite}"; }}
   }
 }
 ''')
+    # Record only this fixture's Xwayland invocation, not host processes.
+    server = shutil.which('Xwayland', path='/usr/bin')
+    assert server, 'Xwayland is required'
+    xwayland = root / 'bin/Xwayland'
+    xwayland.parent.mkdir()
+    xwayland.write_text(f'''#!/bin/sh
+set -eu
+printf '%s\\n' "$@" > "$XDG_RUNTIME_DIR/Xwayland.args"
+exec {shlex.quote(server)} "$@"
+''')
+    xwayland.chmod(0o755)
     parent_socket = root / 'weston/fixture-parent'
     runner = root / 'nested-compositor'
     runner.write_text(f'''#!/usr/bin/bash
 set -euo pipefail
 [[ $LIBSEAT_BACKEND == seatd && -S /proc/$$/fd/${{SEATD_FD:?}} && ! -v SEAT_CONTEXTD_AUTHORITY_FD ]]
+[[ ! -v XAUTHORITY ]]
 read -r -u "$SEATD_FD" greeting
 [[ $greeting == fixture-seatd ]]
 fd=$SEATD_FD
@@ -131,8 +143,9 @@ def verify(root, args, session):
     display = ':' + lock.name[2:-5]
     client_env = session.env | {'WAYLAND_DISPLAY': 'wayland-1', 'DISPLAY': display,
         'NIRI_SOCKET': str(runtime / 'niri.sock'), 'DBUS_SESSION_BUS_ADDRESS': f'unix:path={runtime}/bus',
-        'XAUTHORITY': str(runtime / 'Xauthority'), 'PULSE_SERVER': f'unix:{runtime}/pulse/native'}
+        'PULSE_SERVER': f'unix:{runtime}/pulse/native'}
     client_env.pop('SEAT_CONTEXTD_AUTHORITY_FD')
+    client_env.pop('XAUTHORITY')
 
     def call(*command, check=True, timeout=7, **overrides):
         return sp.run(command, env=client_env | overrides, capture_output=True, timeout=timeout, check=check)
@@ -150,8 +163,13 @@ def verify(root, args, session):
             time.sleep(.1)
         raise AssertionError(image.stderr)
 
+    server_args = runtime / 'Xwayland.args'
+    assert not server_args.exists(), 'Xwayland started before the first X11 connection'
     call('xprop', '-root')
-    assert call('xprop', '-root', check=False, XAUTHORITY=str(runtime / 'absent-cookie')).returncode != 0
+    command = server_args.read_text().splitlines()
+    assert display in command and '-auth' not in command and '-ac' not in command, command
+    assert not (runtime / 'Xauthority').exists(), 'unexpected SSM cookie file'
+    print('Reserved display started Xwayland on demand without SSM cookie overrides', flush=True)
     assert not (runtime / 'pipewire-0').exists()
     before = snapshot(root / 'before.png')
     session.ctl('enable', 'noctalia')
@@ -210,6 +228,44 @@ def verify(root, args, session):
     print('Stock Noctalia logout stopped Dinit and audio and released X11', flush=True)
 
 
+def verify_ordinary_niri(root, args, parent_socket, env):
+    for off in (False, True):
+        runtime = root / ('ordinary-off' if off else 'ordinary-on')
+        runtime.mkdir(mode=0o700)
+        config = runtime / 'config.kdl'
+        toggle = ' off;' if off else ''
+        config.write_text(f'hotkey-overlay {{ skip-at-startup; }}\n'
+                          f'xwayland-satellite {{ path "{args.satellite}";{toggle} }}\n')
+        ordinary_env = env | {'XDG_RUNTIME_DIR': str(runtime), 'WAYLAND_DISPLAY': str(parent_socket),
+                              'DBUS_SESSION_BUS_ADDRESS': f'unix:path={runtime}/absent-bus'}
+        ordinary_env.pop('XAUTHORITY')
+        locks = set(Path('/tmp').glob('.X*-lock'))
+        with (runtime / 'niri.log').open('w') as log, sp.Popen(
+                [args.niri, '--config', config], env=ordinary_env, stdout=log, stderr=sp.STDOUT) as proc:
+            try:
+                def ready():
+                    assert proc.poll() is None, (runtime / 'niri.log').read_text()
+                    ipc = next(runtime.glob('niri.*.sock'), None)
+                    return ipc is not None and sp.run(
+                        [args.niri, 'msg', 'outputs'], env=ordinary_env | {'NIRI_SOCKET': str(ipc)},
+                        capture_output=True, timeout=3).returncode == 0
+
+                fixture.wait_for(ready, 'ordinary Niri IPC readiness')
+                allocated = set(Path('/tmp').glob('.X*-lock')) - locks
+                if off:
+                    assert not allocated, allocated
+                else:
+                    assert len(allocated) == 1, allocated
+                    lock = allocated.pop()
+                    assert lock.read_text().strip() == str(proc.pid)
+                    assert Path(f'/tmp/.X11-unix/{lock.name[1:-5]}').is_socket()
+            finally:
+                proc.terminate()
+                proc.wait(timeout=10)
+        assert set(Path('/tmp').glob('.X*-lock')) == locks
+    print('Ordinary Niri allocated its own display and still honored config-level off', flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for option in ('stage', 'dinit', 'with-device', 'without-seat', 'niri', 'satellite', 'noctalia'):
@@ -252,7 +308,8 @@ def main():
         assert child([sys.executable, '-B', __file__, '--recording-broker', address, root / 'broker.log']) == 'ready'
         parent_socket = prepare(root, args)
         assets = args.noctalia / 'usr/share/noctalia/assets'
-        env = {'PATH': f'{args.dinit}:/usr/bin', 'LANG': 'C.UTF-8', 'HOME': str(root / 'home'),
+        env = {'PATH': f'{args.dinit}:{root / "bin"}:/usr/bin', 'LANG': 'C.UTF-8', 'HOME': str(root / 'home'),
+               'XAUTHORITY': str(root / 'stale-xauthority'),
                'XDG_CONFIG_HOME': str(root / 'config'), 'XDG_CACHE_HOME': str(root / 'cache'),
                'XDG_DATA_HOME': str(root / 'data'), 'XDG_STATE_HOME': str(root / 'state'),
                'XDG_DATA_DIRS': str(root / 'data'), 'XDG_CONFIG_DIRS': str(root / 'no-config'),
@@ -271,6 +328,7 @@ def main():
                 fixture.wait_for(parent_socket.is_socket, 'headless Weston')
                 session = fixture.Session(root, env, 'niri', 1)
                 verify(root, args, session)
+                verify_ordinary_niri(root, args, parent_socket, env)
             except BaseException:
                 if not args.logs and session is not None:
                     for name in ('dinit.log', 'niri.log', 'noctalia.log'):

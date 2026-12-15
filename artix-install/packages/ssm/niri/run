@@ -62,7 +62,7 @@ unset DISPLAY XWAYLAND_DISPLAY XAUTHORITY WAYLAND_DISPLAY WAYLAND_SOCKET NIRI_SO
 export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=niri XDG_SESSION_DESKTOP=niri
 export SSM_ENTRY="$entry" DINIT_SOCKET_PATH="$runtime/dinitctl"
 export WAYLAND_DISPLAY=wayland-1 NIRI_SOCKET="$runtime/niri.sock"
-export DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime/bus" XAUTHORITY="$runtime/Xauthority"
+export DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime/bus"
 export NIRI_END_SESSION="$runtime/end-session"
 exec dinit --user --socket-path "$DINIT_SOCKET_PATH" \
     --services-dir "$entry" --services-dir "$entry/boot.d" \

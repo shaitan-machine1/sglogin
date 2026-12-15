@@ -6,8 +6,8 @@ Installing an entry does not select a PAM profile or start a system service.
 
 For **Niri (SSM)**, the login host must supply a canonical, mode-0700
 `XDG_RUNTIME_DIR` owned by the session user and exclusive to that login. Do
-not use a runtime shared by all logins of the same UID: socket and cookie
-names are fixed within it. The launcher checks the path, ownership and mode;
+not use a runtime shared by all logins of the same UID: socket names are
+fixed within it. The launcher checks the path, ownership and mode;
 it does not infer whether the directory is shared or require it to be named
 after the session ID. Neosession is one provider of this runtime. On Artix,
 Niri uses `dinit-base` for the per-login supervisor, not `dinit` as system init.
@@ -20,9 +20,9 @@ Do not run the `sessiond` daemon on the same containment domain as Neosession.
 Each login runs its own user Dinit and private D-Bus. The compositor gets a fresh
 stream via `with-device`; the bus, optional services and stock Plasma processes
 start via `without-seat`. These wrappers do not make Dinit a sandbox. Do not
-share the Dinit control socket, seat authority descriptor, or X11/ICE cookies
-across logins. Do not launch another Xwayland satellite from the Niri config
-when using the Xwayland-enabled entry.
+share the Dinit control socket or seat authority descriptor across logins.
+Keep Plasma's X11/ICE cookies private to its login. Do not start another
+Xwayland Satellite from the Niri config.
 
 From a terminal **in that login**:
 
@@ -51,10 +51,15 @@ logout or the login-local `end-session` helper, not a standalone compositor
 kill. The login host owns runtime cleanup; with Neosession, PAM drains
 remaining session processes after Dinit exits.
 
-Niri reports readiness after binding both local Wayland and IPC endpoints and
-preparing authenticated on-demand Xwayland. Plasma starts KWin explicitly in
-DRM managed-libseat mode; the entry waits for KDED and KSMServer to dispatch on
-the private bus before starting the shell. The entry depends on stock
+Niri reports readiness after binding the local Wayland and IPC sockets and
+listening on the reserved X11 display. It starts Xwayland on demand using
+upstream defaults, without configuring a per-login X11 cookie. Upgrade
+`niri-ssm` and `niri-sglogin` together; the older launcher passes an option the
+new binary no longer accepts.
+
+Plasma starts KWin explicitly in DRM managed-libseat mode; the entry waits
+for KDED and KSMServer to dispatch on the private bus before starting the
+shell. The entry depends on stock
 `plasma-desktop` for its desktop shell package and panel components. The shell and ActivityManager bus
 checks do not prove that panels are rendered or that the seat is foreground.
 The Plasma bus redirects only KDED activation to its existing Dinit service;
@@ -95,6 +100,8 @@ unshare --user --map-root-user --mount --net --propagation private \
 
 The test runs the packaged graph with a recording D-Bus service returning a
 synthetic device stream. It verifies wrapper FD handoff, rendered shell and
-IPC, authenticated Xwayland, optional audio via a null sink, and stock
-`noctalia msg session logout`. It deliberately omits PAM, real seat/device and
-power handling, and uses fresh configuration with no logout override.
+IPC, on-demand Xwayland on the reserved display, optional audio via a null
+sink, and stock `noctalia msg session logout`. It also checks ordinary Niri
+launches with automatic X11 allocation and with the upstream config-level
+`off` setting. It omits PAM, real seat/device and power handling, and uses
+fresh configuration with no logout override.

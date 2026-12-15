@@ -50,6 +50,8 @@ def actor(role):
         flags = ['--session', '--no-environment-import', '--wayland-socket', '--ipc-socket', '--x11-display'] \
             if role == 'niri' else ['--drm', '--managed-libseat', '--socket', '--reserved-xwayland-display']
         assert all(flag in args for flag in flags), args
+        if role == 'niri':
+            assert 'XAUTHORITY' not in os.environ
         assert os.environ['DISPLAY'] in args and os.environ['WAYLAND_DISPLAY'] in args, args
         with (root / 'compositor-starts').open('a') as out:
             out.write(str(os.getpid()) + '\n')
@@ -192,7 +194,7 @@ exec "$@"
         (config / f'{name}.service').write_text(f'[D-BUS Service]\nName={name}\nExec={actor_cmd} {role}\n')
 
 
-def verify_activation(session, lock):
+def verify_activation(session, lock, *, xauthority=None):
     address = f'unix:path={session.root}/bus'
     sp.run(['dbus-send', f'--bus={address}', '--print-reply', '--reply-timeout=5000',
             '--dest=org.sglogin.Fixture', '/', 'org.freedesktop.DBus.Peer.Ping'],
@@ -202,7 +204,7 @@ def verify_activation(session, lock):
     assert values['DBUS_SESSION_BUS_ADDRESS'].split(',guid=')[0] == address, values
     assert {k: v for k, v in values.items() if k != 'DBUS_SESSION_BUS_ADDRESS'} == {
         'DISPLAY': display, 'XWAYLAND_DISPLAY': display, 'WAYLAND_DISPLAY': 'wayland-1',
-        'XAUTHORITY': str(session.root / 'Xauthority')}, values
+        'XAUTHORITY': xauthority}, values
 
 
 def check_graphs(root, dinit, source, without):
@@ -211,7 +213,8 @@ def check_graphs(root, dinit, source, without):
     env = os.environ | {'PATH': f'{dinit}:{os.environ["PATH"]}', 'XDG_CONFIG_HOME': str(root / 'config'),
                         'XDG_DATA_DIRS': str(root / 'data'), 'HOME': str(root / 'home'),
                         'DBUS_SYSTEM_BUS_ADDRESS': f'unix:path={root}/nonexistent-system-bus',
-                        'DISPLAY': ':8', 'DINIT_SOCKET_PATH': '/no/dinit'}
+                        'DISPLAY': ':8', 'XAUTHORITY': str(root / 'stale-xauthority'),
+                        'DINIT_SOCKET_PATH': '/no/dinit'}
     sessions = []
 
     def start(desktop, *, overrides=None, **kw):
@@ -299,7 +302,7 @@ exec {dinit / 'dinitctl'} "$@"
         assert not (p.root / 'duplicate-kded').exists()
         wait_for(p.ready, 'Plasma core readiness')
         lock_p = p.display()
-        verify_activation(p, lock_p)
+        verify_activation(p, lock_p, xauthority=str(p.root / 'Xauthority'))
         bus_stat = (p.root / 'bus').stat()
         starts = p.root / 'compositor-starts'
         p.ctl('signal', 'KILL', 'kwin')
