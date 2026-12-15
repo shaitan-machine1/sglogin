@@ -53,3 +53,29 @@ listeners are absent. A PID alone is not proof. KSMServer likewise fails closed
 on an occupied explicit ICE socket; a failed login's runtime is cleaned by PAM
 or exact Neosession reconciliation, not by unlinking arbitrary endpoints at
 startup.
+
+## Nested Niri/Noctalia smoke test
+
+On a development host, stage the four SSM split packages in one directory
+and extract the stock Noctalia package into another. Do not install either for
+this test. Use Weston with headless pixman and `--fake-seat` support, Python
+3 with D-Bus and GLib bindings, D-Bus, Xwayland, `xprop`, `ffmpeg`, PipeWire,
+WirePlumber and PulseAudio clients. Supply Dinit 0.23.0 or newer and built or
+extracted SGLogin binaries. Use absolute paths outside `/tmp` (`/tmp` becomes
+private tmpfs); for example, as an unprivileged user:
+
+```sh
+unshare --user --map-root-user --mount --net --propagation private \
+  python3 test-niri-noctalia.py \
+  --stage /var/tmp/ssm-stage --dinit /var/tmp/dinit-bin \
+  --with-device /var/tmp/seat-bin/with-device \
+  --without-seat /var/tmp/seat-bin/without-seat \
+  --niri /var/tmp/niri-bin/niri --satellite /var/tmp/niri-bin/xwayland-satellite \
+  --noctalia /var/tmp/stock-noctalia --logs /var/tmp/new-smoke-logs
+```
+
+The test runs the packaged graph with a recording D-Bus service returning a
+synthetic device stream. It verifies wrapper FD handoff, rendered shell and
+IPC, authenticated Xwayland, optional audio via a null sink, and stock
+`noctalia msg session logout`. It deliberately omits PAM, real seat/device and
+power handling, and uses fresh configuration with no logout override.
