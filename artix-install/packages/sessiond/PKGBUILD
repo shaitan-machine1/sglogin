@@ -1,12 +1,12 @@
 pkgbase=sessiond
 pkgname=(sessiond neosession)
 pkgver=0.2.0
-pkgrel=7
+pkgrel=8
 arch=(x86_64)
 url='https://github.com/shaitan-machine1/sessiond'
 license=(GPL-3.0-only)
 makedepends=(cargo dbus git pam rust)
-_commit=f2ac72b7797f4e9d839356b9366fa33299225b4b
+_commit=c4597262e4ce7a7a8ecb878cd4ae898437995060
 source=("git+https://github.com/shaitan-machine1/sessiond.git#commit=$_commit")
 sha256sums=('SKIP')
 
@@ -58,12 +58,13 @@ package_sessiond() {
 }
 
 package_neosession() {
-  pkgdesc='Daemonless PAM login containment and per-session runtime directory'
+  pkgdesc='Daemonless PAM login containment, per-session runtime and sessionctl recovery'
   provides=(session-manager)
   conflicts=(sessiond)
   depends=(gcc-libs glibc pam)
   backup=('etc/pam.d/neosession-session')
   cd "$srcdir/sessiond"
+  install -Dm755 target/release/sessionctl "$pkgdir/usr/bin/sessionctl"
   install -Dm755 target/release/libpam_neosession.so "$pkgdir/usr/lib/security/pam_neosession.so"
   install -Dm644 dist/pam/neosession-session "$pkgdir/etc/pam.d/neosession-session"
   install -Dm644 docs/{neosession,public-sessions}.md -t "$pkgdir/usr/share/doc/$pkgname/"

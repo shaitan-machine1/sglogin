@@ -20,11 +20,11 @@ For installation, service commands, and rollback, see the [Artix installation gu
 
 | Recipe | Outputs |
 | --- | --- |
-| `sessiond` | `sessiond` (daemon, SDK and PAM includes) or mutually exclusive `neosession` (daemonless PAM and per-login runtime) |
+| `sessiond` | `sessiond` (daemon, SDK and PAM includes) or mutually exclusive `neosession` (daemonless PAM, per-login runtime, and `sessionctl` recovery) |
 | `multiseatd` | `seat-contextd`, `seat-deviced`, `seat-powerd`; one process per daemon, not per seat |
 | `libseat` | Maintained C libseat with the seat-contextd backend; no seatd daemon |
 | `greetd` | `greetd-multiseatd`, based on upstream greetd with native context integration |
-| `logind-compat` | Scoped login1 daemon, `loginctl` (power, locking and Neosession repair), and the Artix-compatible SDK and NSS module |
+| `logind-compat` | Scoped login1 daemon, `loginctl` (power and locking), and the Artix-compatible SDK and NSS module |
 | `s6/system-services` | `sglogin-seat-group-s6`, `sessiond-s6`, `seat-contextd-s6`, `seat-deviced-s6`, `seat-powerd-s6`, `logind-compat-s6`, and optional `greetd-seat0-s6` and `greetd-seat1-s6` |
 | `s6/user/service-manager` | `s6-user-service-manager` |
 | `s6/user/services/{dbus,pipewire}` | `dbus-s6-user`, `pipewire-s6-user` (PipeWire, PulseAudio compatibility and WirePlumber) |
@@ -113,14 +113,15 @@ install stock `elogind-dinit` alongside `logind-compat-dinit`.
 Installed `seat-deviced` and `seat-powerd` services start in parallel before
 `seat-contextd`. The group waits for the providers' existing init startup
 conditions, not socket probes. `seat-powerd` notifies after initializing and
-owning both native power D-Bus names; `seat-deviced` doesn't notify socket
+owning `org.SGLogin.SeatPowerd`; `seat-deviced` doesn't notify socket
 readiness. `seat-contextd` opens control sockets on demand. A manifest can
 exist independently of a provider's init package.
 
 Each greeter depends directly only on `seat-contextd`. The `logind-compat`
 service depends on ready `seat-contextd` and `seat-powerd`; it has no ordering
 relative to greetd or sessiond. The marker is not a separate service or
-sessiond prerequisite.
+sessiond prerequisite. Use the seat-powerd and logind-compat package versions
+from the same update: the native inhibitor list changed, but login1 did not.
 
 The supplied greetd PAM stacks reach Artix's `system-login` stack, as do
 stock console and PAM-enabled SSH logins. `artix-install/pam.sh enable sessiond`
@@ -128,8 +129,10 @@ or `artix-install/pam.sh enable neosession` selects one central include before
 session `pam_env`; do not add entrypoint-specific copies. This branch's older
 installer and installation guide do not select this alternative profile. In the
 daemon profile, PAM opens locally, but optional runtime readiness can fail if a
-login races sessiond startup. Neosession uses no user-manager provider. Reserve
-VTs 7–11 for seat-contextd and
+login races sessiond startup. Neosession uses no user-manager provider. Its
+root-only `sessionctl reconcile` checks every UID and session for verified
+abandoned Neosession logins; it needs neither D-Bus nor a session daemon.
+Reserve VTs 7–11 for seat-contextd and
 leave a separate recovery VT/SSH path. These are target configuration choices,
 not effects of running a package build. The profile doesn't ship a udev rule
 for VT modes or a Weston desktop entry. A manually installed VT rule is
