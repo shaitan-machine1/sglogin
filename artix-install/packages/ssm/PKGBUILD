@@ -1,7 +1,7 @@
 pkgbase=ssm
 pkgname=(niri-ssm plasma-ssm noctalia-ssm-srv pipewire-ssm-srv)
 pkgver=0.1.0
-pkgrel=1
+pkgrel=2
 arch=(any)
 url='https://github.com/shaitan-machine1/sglogin'
 license=(GPL-3.0-only)
@@ -24,7 +24,7 @@ _install_entry() {
 
 package_niri-ssm() {
   pkgdesc='Dinit-supervised Niri login with a private session bus and authenticated Xwayland'
-  depends=(bash coreutils dbus 'dinit>=0.23.0' grep niri-sglogin
+  depends=(bash coreutils dbus 'dinit-base>=0.23.0' grep niri-sglogin
            'seat-contextd>=0.1.0-10' 'seat-deviced>=0.1.0-10' 'xwayland-satellite>=0.8.3')
   _install_entry niri run launch-bus launch-niri
 }

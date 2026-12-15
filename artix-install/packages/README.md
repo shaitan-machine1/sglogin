@@ -3,8 +3,9 @@
 These recipes build independently installable session and seat components and a
 scoped login1 compatibility profile. Use stock Artix polkit, NetworkManager and
 UPower. The existing daemon-based profile can use stock Niri and Noctalia
-with the maintained C libseat. The alternative Neosession profile has separate
-[Dinit desktop entries](ssm/README.md) and pinned Niri and Plasma forks. The
+with the maintained C libseat. The separate [Dinit desktop entries](ssm/README.md)
+use pinned Niri and Plasma forks. Niri (SSM) needs a per-login runtime directory,
+which Neosession can supply, and does not require changing the system init. The
 client library matches the Artix libelogind 257.16 ABI. The login1 daemon API
 is scoped; the new entries do not establish full Plasma or logind parity.
 
@@ -126,12 +127,14 @@ from the same update: the native inhibitor list changed, but login1 did not.
 The supplied greetd PAM stacks reach Artix's `system-login` stack, as do
 stock console and PAM-enabled SSH logins. `artix-install/pam.sh enable sessiond`
 or `artix-install/pam.sh enable neosession` selects one central include before
-session `pam_env`; do not add entrypoint-specific copies. This branch's older
-installer and installation guide do not select this alternative profile. In the
-daemon profile, PAM opens locally, but optional runtime readiness can fail if a
-login races sessiond startup. Neosession uses no user-manager provider. Its
-root-only `sessionctl reconcile` checks every UID and session for verified
-abandoned Neosession logins; it needs neither D-Bus nor a session daemon.
+session `pam_env`; do not add entrypoint-specific copies. Installing
+`greetd-multiseatd` does not install or select either PAM session provider.
+This branch's older installer and installation guide do not select the
+Neosession profile. In the daemon profile, PAM opens locally, but optional
+runtime readiness can fail if a login races sessiond startup. Neosession uses
+no user-manager provider. Its root-only `sessionctl reconcile` checks every UID
+and session for verified abandoned Neosession logins; it needs neither D-Bus
+nor a session daemon.
 Reserve VTs 7–11 for seat-contextd and
 leave a separate recovery VT/SSH path. These are target configuration choices,
 not effects of running a package build. The profile doesn't ship a udev rule

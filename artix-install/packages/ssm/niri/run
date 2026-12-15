@@ -4,10 +4,11 @@ set -euo pipefail
 fail() { printf 'niri-ssm: %s\n' "$*" >&2; exit 1; }
 
 runtime=${XDG_RUNTIME_DIR-}
-sid=${XDG_SESSION_ID-}
 authority=${SEAT_CONTEXTD_AUTHORITY_FD-}
-[[ $sid =~ ^[0-9a-f]{32}$ && $runtime =~ ^(/[A-Za-z0-9._-]+)+$ && ${runtime##*/} == "$sid" && ${#runtime} -le 80 ]] \
-    || fail 'expected a Neosession runtime and SID'
+# The login host supplies a per-login runtime. Only validate its path and
+# metadata here; no runtime naming convention proves it is not shared.
+[[ $runtime =~ ^(/[A-Za-z0-9._-]+)+$ && ${#runtime} -le 80 ]] \
+    || fail 'expected an absolute XDG_RUNTIME_DIR suitable for login sockets'
 [[ $authority =~ ^[1-9][0-9]{0,8}$ && $authority -ge 3 && -S /proc/$$/fd/$authority ]] \
     || fail 'missing delegated seat authority'
 [[ $0 == /* ]] || fail 'launch the desktop entry using its installed absolute path'

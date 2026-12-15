@@ -1,12 +1,21 @@
 # Dinit desktop sessions
 
-Select **Niri (SSM)** or **Plasma (SSM)** in a seat-aware greetd login. These
-entries require the Neosession PAM profile, running seat services, and a
-maintained libseat with inherited-stream support. Installing an entry does not
-select a PAM profile or start a system service. A `logind` virtual provider is
-not proof that it can resolve Neosession logins; the scoped SGLogin provider is
-the intended implementation. Do not run the `sessiond` daemon on the same
-containment domain with Neosession.
+Select **Niri (SSM)** or **Plasma (SSM)** in a seat-aware greetd login with
+running seat services and maintained libseat with inherited-stream support.
+Installing an entry does not select a PAM profile or start a system service.
+
+For **Niri (SSM)**, the login host must supply a canonical, mode-0700
+`XDG_RUNTIME_DIR` owned by the session user and exclusive to that login. Do
+not use a runtime shared by all logins of the same UID: socket and cookie
+names are fixed within it. The launcher checks the path, ownership and mode;
+it does not infer whether the directory is shared or require it to be named
+after the session ID. Neosession is one provider of this runtime. On Artix,
+Niri uses `dinit-base` for the per-login supervisor, not `dinit` as system init.
+
+**Plasma (SSM)** still expects the Neosession runtime and SID convention.
+With Neosession, use a login1 provider that can resolve its sessions, such as
+SGLogin's logind-compat; a `logind` package provide alone is not proof of that.
+Do not run the `sessiond` daemon on the same containment domain as Neosession.
 
 Each login runs its own user Dinit and private D-Bus. The compositor gets a fresh
 stream via `with-device`; the bus, optional services and stock Plasma processes
@@ -30,7 +39,8 @@ A failed optional service does not end the login. An unrecoverable core stop,
 including failure before readiness, shuts down the whole login even if audio
 or another optional service is running. Use the desktop's normal committed
 logout or the login-local `end-session` helper, not a standalone compositor
-kill. Neosession drains remaining runtime processes after Dinit exits.
+kill. The login host owns runtime cleanup; with Neosession, PAM drains
+remaining session processes after Dinit exits.
 
 Niri reports readiness after binding both local Wayland and IPC endpoints and
 preparing authenticated on-demand Xwayland. Plasma starts KWin explicitly in

@@ -92,13 +92,15 @@ def wait_for(test, label, timeout=12):
 
 class Session:
     def __init__(self, root, env, desktop, sid, *, failure=False, gate=False):
-        self.root = root / (f'{sid:032x}')
+        session_id = f'{sid:032x}'
+        # Niri must not require Neosession's matching SID and runtime basename.
+        self.root = root / (f'login.{sid}' if desktop == 'niri' else session_id)
         self.root.mkdir(mode=0o700)
         if failure:
             (self.root / 'fail-compositor').touch()
         if gate:
             (self.root / 'gate-readiness').touch()
-        self.env = env | {'XDG_RUNTIME_DIR': str(self.root), 'XDG_SESSION_ID': self.root.name}
+        self.env = env | {'XDG_RUNTIME_DIR': str(self.root), 'XDG_SESSION_ID': session_id}
         self.socket = self.root / 'dinitctl'
         self.log = self.root / 'dinit.log'
         with socket.socketpair()[0] as authority, self.log.open('w') as output:
