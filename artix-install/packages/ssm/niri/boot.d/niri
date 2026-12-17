@@ -1,7 +1,8 @@
 type = process
 working-dir = $HOME
-command = $SSM_ENTRY/launch-niri
+command = /usr/share/dinit.d/ssm/niri/launch-niri
 ready-notification = pipevar:NOTIFY_FD
+logfile = $XDG_RUNTIME_DIR/niri.log
 depends-on = private-bus
 restart = false
 start-timeout = 30

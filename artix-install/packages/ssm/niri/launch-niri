@@ -11,4 +11,4 @@ set -euo pipefail
    || { printf '%s\n' 'niri-ssm: invalid compositor endpoint configuration' >&2; exit 1; }
 exec /usr/bin/with-device --keep-notify-fd -- /usr/bin/niri \
     --session --no-environment-import --wayland-socket "$WAYLAND_DISPLAY" --ipc-socket "$NIRI_SOCKET" \
-    --x11-display "$DISPLAY"
+    --x11-display "$DISPLAY" --end-session "$XDG_RUNTIME_DIR/end-session"

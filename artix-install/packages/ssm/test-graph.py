@@ -8,6 +8,7 @@ Stage the four SSM package archives in the same *disposable* root outside /tmp.
 Requires Python dbus/GLib bindings, mount, and the real without-seat binary.
 The fixture uses a socketpair, not a live broker, DRM/input, PAM, or power.
 """
+import contextlib
 import json
 import os
 import re
@@ -15,6 +16,7 @@ import shutil
 import signal
 import socket
 import stat
+import struct
 import subprocess as sp
 import sys
 import tempfile
@@ -37,9 +39,9 @@ def actor(role):
                 assert os.readlink(fd) != cookie, f'authority leaked to {role}'
             except FileNotFoundError:
                 pass
-    if role == 'foreign-kded':
-        (root / 'duplicate-kded').touch()
-        return 42
+    if role == 'kded':
+        with (root / 'lazy-kded').open('a') as out:
+            out.write(f'{os.getpid()}\n')
     if role == 'activation':
         assert 'NOTIFY_FD' not in os.environ, 'bus readiness marker leaked to activation'
         values = {k: os.environ.get(k) for k in ['DISPLAY', 'XWAYLAND_DISPLAY', 'WAYLAND_DISPLAY',
@@ -47,12 +49,21 @@ def actor(role):
         (root / 'activation.json').write_text(json.dumps(values))
     if role in ('niri', 'kwin'):
         args = sys.argv[3:]
-        flags = ['--session', '--no-environment-import', '--wayland-socket', '--ipc-socket', '--x11-display'] \
-            if role == 'niri' else ['--drm', '--managed-libseat', '--socket', '--reserved-xwayland-display']
-        assert all(flag in args for flag in flags), args
         if role == 'niri':
-            assert 'XAUTHORITY' not in os.environ
-        assert os.environ['DISPLAY'] in args and os.environ['WAYLAND_DISPLAY'] in args, args
+            flags = ['--session', '--no-environment-import', '--wayland-socket', '--ipc-socket', '--x11-display', '--end-session']
+            assert all(flag in args for flag in flags), args
+            assert 'XAUTHORITY' not in os.environ and 'NIRI_END_SESSION' not in os.environ
+            assert os.environ['DISPLAY'] in args and os.environ['WAYLAND_DISPLAY'] in args, args
+            assert args[args.index('--end-session') + 1] == str(root / 'end-session')
+        else:
+            flags = ['--libseat', '--drm', '--socket', '--xwayland', '--xwayland-display', '--xwayland-xauthority']
+            assert all(flag in args for flag in flags), args
+            for name in ('DISPLAY', 'XWAYLAND_DISPLAY', 'WAYLAND_DISPLAY', 'XAUTHORITY'):
+                assert name not in os.environ
+            assert os.environ['SESSION_MANAGER'].endswith(f':{root}/ksmserver.sock')
+            assert os.environ['ICEAUTHORITY'] == str(root / 'ICEauthority')
+            verify_x_handoff(root, args)
+        assert 'DINIT_SOCKET_PATH' not in os.environ and 'SSM_ENTRY' not in os.environ
         with (root / 'compositor-starts').open('a') as out:
             out.write(str(os.getpid()) + '\n')
         if (root / 'fail-compositor').exists():
@@ -64,9 +75,14 @@ def actor(role):
         os.write(fd, b'\n')
         os.close(fd)
     elif role == 'ksmserver':
-        assert sys.argv[3:] == ['--ice-address', os.environ['SESSION_MANAGER'],
-                                '--ice-authority', os.environ['ICEAUTHORITY']]
-        assert os.environ['SESSION_MANAGER'].endswith(f':{root}/ksmserver.sock')
+        assert sys.argv[3:] == ['--ice-address', f'unix/{socket.gethostname()}:{root}/ksmserver.sock',
+                                '--ice-authority', str(root / 'ICEauthority')]
+        assert 'SESSION_MANAGER' not in os.environ and 'ICEAUTHORITY' not in os.environ
+        with (root / 'ksmserver-starts').open('a') as out:
+            out.write(f'{os.getpid()}\n')
+    elif role in ('powerdevil', 'polkit'):
+        with (root / f'{role}-starts').open('a') as out:
+            out.write(f'{os.getpid()}\n')
     elif role == 'noctalia':
         return 19
     names = {'activation': ['org.sglogin.Fixture'], 'kded': ['org.kde.kded6'],
@@ -84,6 +100,49 @@ def actor(role):
     return 0
 
 
+def verify_x_handoff(root, args):
+    def option(name):
+        return args[args.index(name) + 1]
+
+    display = int(option('--xwayland-display')[1:])
+    setup = int(option('--xwayland-init-display')[1:])
+    assert setup == display + 100
+    assert option('--socket') == 'wayland-1'
+    fds = [int(args[i + 1]) for i, arg in enumerate(args) if arg == '--xwayland-fd']
+    fds.append(int(option('--xwayland-initfd')))
+    names = []
+    for fd in fds:
+        with socket.socket(fileno=os.dup(fd)) as sock:
+            assert sock.getsockopt(socket.SOL_SOCKET, socket.SO_ACCEPTCONN) == 1
+            names.append(sock.getsockname())
+    assert names == [f'/tmp/.X11-unix/X{display}', f'\0/tmp/.X11-unix/X{display}'.encode(),
+                     f'\0/tmp/.X11-unix/X{setup}'.encode()], names
+    file = Path(option('--xwayland-xauthority'))
+    assert file == root / 'Xauthority' and stat.S_IMODE(file.stat().st_mode) == 0o600
+    data = file.read_bytes()
+    cookies = set()
+    for family, expected_display in [(256, display), (65535, display), (256, setup), (65535, setup)]:
+        assert struct.unpack_from('!H', data)[0] == family
+        data = data[2:]
+        fields = []
+        for _ in range(4):
+            size = struct.unpack_from('!H', data)[0]
+            fields.append(data[2:2 + size])
+            data = data[2 + size:]
+        assert fields[1] == str(expected_display).encode()
+        assert fields[2] == b'MIT-MAGIC-COOKIE-1' and len(fields[3]) == 16
+        cookies.add(fields[3])
+    assert not data and len(cookies) == 1
+
+    if (root / 'hold-x11').exists():
+        # Model an Xwayland descendant still holding the abstract listener.
+        # It gets no other listener, authority or readiness FD.
+        holder = sp.Popen([sys.executable, '-c', 'import signal; signal.pause()'],
+                          stdin=sp.DEVNULL, stdout=sp.DEVNULL, stderr=sp.DEVNULL,
+                          pass_fds=(fds[1],), start_new_session=True)
+        (root / 'x11-holder').write_text(str(holder.pid))
+
+
 def wait_for(test, label, timeout=12):
     end = time.monotonic() + timeout
     while time.monotonic() < end:
@@ -94,15 +153,19 @@ def wait_for(test, label, timeout=12):
 
 
 class Session:
-    def __init__(self, root, env, desktop, sid, *, failure=False, gate=False):
+    def __init__(self, root, env, desktop, sid, *, failure=False, gate=False, reject=False, hold=False):
         session_id = f'{sid:032x}'
-        # Niri must not require Neosession's matching SID and runtime basename.
-        self.root = root / (f'login.{sid}' if desktop == 'niri' else session_id)
+        # Neither entry assumes Neosession's runtime basename convention.
+        self.root = root / f'login.{sid}'
         self.root.mkdir(mode=0o700)
         if failure:
             (self.root / 'fail-compositor').touch()
         if gate:
             (self.root / 'gate-readiness').touch()
+        if reject:
+            (self.root / 'reject-setenv').touch()
+        if hold:
+            (self.root / 'hold-x11').touch()
         self.env = env | {'XDG_RUNTIME_DIR': str(self.root), 'XDG_SESSION_ID': session_id}
         self.socket = self.root / 'dinitctl'
         self.log = self.root / 'dinit.log'
@@ -122,7 +185,8 @@ class Session:
 
     def display(self):
         locks = list(Path('/tmp').glob('.X*-lock'))
-        owned = [lock for lock in locks if lock.read_text().strip() == str(self.proc.pid)]
+        owned = [lock for lock in locks if int(lock.name[2:-5]) <= 120
+                 and lock.read_text().strip() == str(self.proc.pid)]
         assert len(owned) == 1, (owned, self.log.read_text())
         return owned[0]
 
@@ -135,6 +199,10 @@ class Session:
         self.proc.wait(timeout=12)
 
     def cleanup(self):
+        holder = self.root / 'x11-holder'
+        if holder.exists():
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(int(holder.read_text()), signal.SIGKILL)
         if self.proc.poll() is None:
             try:
                 self.end()
@@ -143,7 +211,7 @@ class Session:
                 self.proc.wait(timeout=12)
 
 
-def stage(source, root, without):
+def stage(source, root, dinit, without):
     shutil.copytree(source / 'usr/share/dinit.d/ssm', root / 'ssm')
     fake = root / 'executables'
     fake.mkdir()
@@ -158,10 +226,23 @@ def stage(source, root, without):
     path = fake / 'with-device'
     path.write_text(f'''#!/usr/bin/bash
 set -eu
+[[ $1 == --keep-notify-fd && $2 == -- && -p /proc/$$/fd/${{NOTIFY_FD:?}} ]]
 [[ -S /proc/$$/fd/${{SEAT_CONTEXTD_AUTHORITY_FD:?}} ]]
-exec {without} "$@"
+shift 2
+exec {without} -- "$@"
 ''')
     path.chmod(0o755)
+    (fake / 'dinit').symlink_to(dinit / 'dinit')
+    ctl = fake / 'dinitctl'
+    ctl.write_text(f'''#!/bin/sh
+if [ -f "$XDG_RUNTIME_DIR/reject-setenv" ]; then
+    for arg do
+        [ "$arg" != setenv ] || exit 42
+    done
+fi
+exec {dinit / 'dinitctl'} "$@"
+''')
+    ctl.chmod(0o755)
     probe = fake / 'check-home'
     probe.write_text('''#!/usr/bin/bash
 set -eu
@@ -184,13 +265,12 @@ exec "$@"
             text = text.replace('/usr/bin/without-seat', str(without))
             for exe in fake.iterdir():
                 for prefix in ('/usr/bin', '/usr/lib'):
-                    # Match executable paths only, not file names/suffixes.
-                    for after in (' ', '\n'):
-                        text = text.replace(f'{prefix}/{exe.name}{after}', str(exe) + after)
+                    # Match executable paths, including Python exec targets.
+                    text = re.sub(rf'{prefix}/{re.escape(exe.name)}(?=[\s\x22\x27])', str(exe), text)
             file.write_text(text)
     config = root / 'data/dbus-1/services'
     config.mkdir(parents=True)
-    for name, role in [('org.sglogin.Fixture', 'activation'), ('org.kde.kded6', 'foreign-kded')]:
+    for name, role in [('org.sglogin.Fixture', 'activation'), ('org.kde.kded6', 'kded')]:
         (config / f'{name}.service').write_text(f'[D-BUS Service]\nName={name}\nExec={actor_cmd} {role}\n')
 
 
@@ -208,7 +288,7 @@ def verify_activation(session, lock, *, xauthority=None):
 
 
 def check_graphs(root, dinit, source, without):
-    stage(source, root, without)
+    stage(source, root, dinit, without)
     (root / 'home').mkdir(mode=0o700)
     env = os.environ | {'PATH': f'{dinit}:{os.environ["PATH"]}', 'XDG_CONFIG_HOME': str(root / 'config'),
                         'XDG_DATA_DIRS': str(root / 'data'), 'HOME': str(root / 'home'),
@@ -240,7 +320,7 @@ def check_graphs(root, dinit, source, without):
         verify_activation(a, lock_a)
         a.ctl('enable', 'pipewire-session')
         a.ctl('enable', 'noctalia', check=False)
-        for service in ('niri', 'private-bus', 'session-watch', 'xdisplay', 'noctalia',
+        for service in ('niri', 'private-bus', 'xdisplay', 'noctalia',
                         'pipewire', 'pipewire-pulse', 'wireplumber'):
             marker = a.root / f'cwd-{service}-command'
             wait_for(marker.exists, f'{service} starting in HOME')
@@ -267,17 +347,7 @@ def check_graphs(root, dinit, source, without):
 
         # Force the reservation's controller write to fail after linking its
         # lock. The real xdisplay script must roll back just its own lock.
-        inject = root / 'reject-setenv'
-        inject.mkdir()
-        ctl = inject / 'dinitctl'
-        ctl.write_text(f'''#!/bin/sh
-for arg do
-    [ "$arg" != setenv ] || exit 42
-done
-exec {dinit / 'dinitctl'} "$@"
-''')
-        ctl.chmod(0o755)
-        failed_reservation = start('niri', overrides={'PATH': f'{inject}:{env["PATH"]}'})
+        failed_reservation = start('plasma', reject=True)
         failed_reservation.proc.wait(timeout=12)
         assert '[FAILED] xdisplay' in failed_reservation.log.read_text(), failed_reservation.log.read_text()
         assert list(Path('/tmp').glob('.X*-lock')) == [foreign_lock]
@@ -291,16 +361,15 @@ exec {dinit / 'dinitctl'} "$@"
 
         p = start('plasma', gate=True)
         wait_for(lambda: (p.root / 'compositor-starts').exists(), 'Plasma compositor exec')
-        # KDED's stock Exec= must not spawn a duplicate, even if requested
-        # before the Dinit service is ready. Dinit owns the eventual startup.
-        with sp.Popen(['dbus-send', f'--bus=unix:path={p.root}/bus', '--print-reply',
-                       '--reply-timeout=8000', '--dest=org.kde.kded6', '/',
-                       'org.freedesktop.DBus.Peer.Ping'], stdout=sp.DEVNULL) as requester:
-            time.sleep(.2)
-            (p.root / 'gate-readiness').unlink()
-            assert requester.wait(timeout=10) == 0
-        assert not (p.root / 'duplicate-kded').exists()
+        assert not p.ready(), p.log.read_text()
+        (p.root / 'gate-readiness').unlink()
         wait_for(p.ready, 'Plasma core readiness')
+        assert not (p.root / 'lazy-kded').exists()
+        for _ in range(2):
+            sp.run(['dbus-send', f'--bus=unix:path={p.root}/bus', '--print-reply',
+                    '--reply-timeout=8000', '--dest=org.kde.kded6', '/',
+                    'org.freedesktop.DBus.Peer.Ping'], stdout=sp.DEVNULL, check=True, timeout=10)
+        assert len((p.root / 'lazy-kded').read_text().splitlines()) == 1
         lock_p = p.display()
         verify_activation(p, lock_p, xauthority=str(p.root / 'Xauthority'))
         bus_stat = (p.root / 'bus').stat()
@@ -308,8 +377,51 @@ exec {dinit / 'dinitctl'} "$@"
         p.ctl('signal', 'KILL', 'kwin')
         wait_for(lambda: len(starts.read_text().splitlines()) >= 2 and p.ready(), 'Plasma core recovery')
         assert p.display() == lock_p and (p.root / 'bus').stat().st_ino == bus_stat.st_ino
+        for name in ('polkit', 'powerdevil'):
+            wait_for(lambda: len((p.root / f'{name}-starts').read_text().splitlines()) >= 2, f'{name} relaunched')
+        ksm_starts = p.root / 'ksmserver-starts'
+        count = len(ksm_starts.read_text().splitlines())
+        p.ctl('signal', 'KILL', 'ksmserver')
+        wait_for(lambda: len(ksm_starts.read_text().splitlines()) > count and p.ready(), 'KSMServer crash recovery')
         p.end()
         assert not lock_p.exists(), p.log.read_text()
+        num = int(lock_p.name[2:-5])
+        assert not Path(f'/tmp/.X{num + 100}-lock').exists()
+        assert Path(f'/tmp/.X11-unix/X{num}').is_socket(), 'Plasma xdisplay removed a compositor socket'
+
+        collision = start('plasma', hold=True)
+        wait_for(collision.ready, 'ready before abstract collision')
+        collision_lock = collision.display()
+        collision_num = int(collision_lock.name[2:-5])
+        assert (collision.root / 'x11-holder').exists()
+        collision.ctl('signal', 'KILL', 'kwin')
+        collision.proc.wait(timeout=12)
+        kwin_log = (collision.root / 'kwin.log').read_text()
+        assert 'Address already in use' in kwin_log, kwin_log
+        assert '[FAILED] kwin' in collision.log.read_text()
+        assert not collision_lock.exists() and not Path(f'/tmp/.X{collision_num + 100}-lock').exists()
+        assert not Path(f'/tmp/.X11-unix/X{collision_num}').exists()
+        with socket.socket(socket.AF_UNIX) as check_bus:
+            assert check_bus.connect_ex(str(collision.root / 'bus')) != 0
+        lost_bus = start('plasma')
+        wait_for(lost_bus.ready, 'desktop before bus loss')
+        bus_lock = lost_bus.display()
+        address = f'unix:path={lost_bus.root}/bus'
+        def bus_id():
+            return sp.run(['dbus-send', f'--bus={address}', '--print-reply', '--reply-timeout=600',
+                           '--dest=org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus.GetId'],
+                          text=True, capture_output=True, timeout=2).stdout.partition('string ')[2].strip()
+        old_id = bus_id()
+        assert old_id
+        lost_bus.ctl('signal', 'KILL', 'private-bus')
+
+        def bus_loss_completed():
+            if lost_bus.proc.poll() is not None:
+                return not bus_lock.exists()
+            replacement = bus_id()
+            return replacement and replacement != old_id and lost_bus.ready()
+
+        wait_for(bus_loss_completed, 'session ended or recovered on a fresh private bus')
         assert foreign_lock.read_text() == 'unrelated X lock\n'
         assert Path('/tmp/.X11-unix/X100').is_socket()
         for address in ('/tmp/.X11-unix/X100', '\0/tmp/.X11-unix/X101'):

@@ -123,7 +123,9 @@ exec {shlex.quote(str(args.noctalia / 'usr/bin/noctalia'))} >> "$XDG_RUNTIME_DIR
     shell.chmod(0o755)
     for file in (root / 'ssm/niri').rglob('*'):
         if file.is_file():
-            file.write_text(file.read_text().replace('/usr/bin/without-seat', str(args.without_seat))
+            text = file.read_text().replace('/usr/share/dinit.d/ssm', str(root / 'ssm'))
+            text = re.sub(r'/usr/bin/(dinit|dinitctl)\b', lambda m: str(args.dinit / m[1]), text)
+            file.write_text(text.replace('/usr/bin/without-seat', str(args.without_seat))
                             .replace('/usr/bin/with-device', str(args.with_device))
                             .replace('/usr/bin/niri', str(runner)))
     for name in ('noctalia', 'pipewire', 'wireplumber', 'pipewire-pulse'):

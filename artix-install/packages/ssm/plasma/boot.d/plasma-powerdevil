@@ -1,5 +1,5 @@
 type = process
 command = /usr/bin/without-seat -- /usr/lib/org_kde_powerdevil
 depends-on = desktop-ready
-restart = false
+restart = on-failure
 stop-timeout = 5

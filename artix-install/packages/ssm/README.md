@@ -4,23 +4,22 @@ Select **Niri (SSM)** or **Plasma (SSM)** in a seat-aware greetd login with
 running seat services and maintained libseat with inherited-stream support.
 Installing an entry does not select a PAM profile or start a system service.
 
-For **Niri (SSM)**, the login host must supply a canonical, mode-0700
+For either entry, the login host must supply a canonical, mode-0700
 `XDG_RUNTIME_DIR` owned by the session user and exclusive to that login. Do
 not use a runtime shared by all logins of the same UID: socket names are
 fixed within it. The launcher checks the path, ownership and mode;
-it does not infer whether the directory is shared or require it to be named
-after the session ID. Neosession is one provider of this runtime. On Artix,
-Niri uses `dinit-base` for the per-login supervisor, not `dinit` as system init.
-
-**Plasma (SSM)** still expects the Neosession runtime and SID convention.
-With Neosession, use a login1 provider that can resolve its sessions, such as
-SGLogin's logind-compat; a `logind` package provide alone is not proof of that.
-Do not run the `sessiond` daemon on the same containment domain as Neosession.
+it cannot infer whether the directory is shared and does not require it to
+be named after the session ID. Both entries use `dinit-base` on Artix; Dinit
+is not the system init. Neosession is one runtime provider. With Neosession,
+use a login1 provider that can resolve its sessions, such as SGLogin's
+logind-compat. Do not run the `sessiond` daemon on the same containment domain.
 
 Each login runs its own user Dinit and private D-Bus. The compositor gets a fresh
 stream via `with-device`; the bus, optional services and stock Plasma processes
-start via `without-seat`. These wrappers do not make Dinit a sandbox. Do not
-share the Dinit control socket or seat authority descriptor across logins.
+start via `without-seat`, which only closes and unsets the marked authority
+FD. The entry must not pass unmarked capabilities. These wrappers do not
+make Dinit a sandbox. Do not share the Dinit control socket or seat authority
+across logins.
 Keep Plasma's X11/ICE cookies private to its login. Do not start another
 Xwayland Satellite from the Niri config.
 
@@ -44,39 +43,51 @@ service definition, regardless of where `dinit --user` starts. Setting this
 explicitly also gives applications launched by Niri the usual home directory
 unless they choose a different one.
 
-A failed optional service does not end the login. An unrecoverable core stop,
-including failure before readiness, shuts down the whole login even if audio
-or another optional service is running. Use the desktop's normal committed
-logout or the login-local `end-session` helper, not a standalone compositor
-kill. The login host owns runtime cleanup; with Neosession, PAM drains
-remaining session processes after Dinit exits.
+A failed optional service does not end the login. The only explicit Dinit
+root is `desktop-boot`; an unrecoverable core stop releases the graph even
+if audio was selected. A service started separately as another root can keep
+Dinit running. Use the desktop's normal committed logout or the login-local
+`end-session` helper, not a standalone compositor kill. The helper spawns a
+detached shutdown request; a successful spawn does not prove Dinit accepted
+it. The login host owns final runtime cleanup; with Neosession, PAM drains
+remaining processes after Dinit exits.
 
 Niri reports readiness after binding the local Wayland and IPC sockets and
 listening on the reserved X11 display. It starts Xwayland on demand using
-upstream defaults, without configuring a per-login X11 cookie. Upgrade
-`niri-ssm` and `niri-sglogin` together; the older launcher passes an option the
-new binary no longer accepts.
+upstream defaults, without configuring a per-login X11 cookie. The entry
+passes its logout helper as `--end-session`; ordinary Niri does not look one
+up. Upgrade `niri-ssm` and `niri-sglogin` together. Niri does not auto-restart.
 
-Plasma starts KWin explicitly in DRM managed-libseat mode; the entry waits
-for KDED and KSMServer to dispatch on the private bus before starting the
-shell. The entry depends on stock
-`plasma-desktop` for its desktop shell package and panel components. The shell and ActivityManager bus
-checks do not prove that panels are rendered or that the seat is foreground.
-The Plasma bus redirects only KDED activation to its existing Dinit service;
-normal Plasma activations use their stock definitions. This is not a complete
+Plasma starts raw `kwin_wayland --drm --libseat` and waits for its startup
+notification and KSMServer's D-Bus responsiveness before starting the shell.
+`plasma-desktop` provides the desktop shell package and panel components.
+The shell and ActivityManager bus checks do not prove panels are rendered
+or the seat is foreground. The KDE polkit agent and PowerDevil are required
+services, not optional selections. The private bus uses stock activation,
+including on-demand KDED. KWin and KSMServer use ordinary Dinit crash
+restarts; dependents stop and may start again, and clients are not promised
+reconnection to a replacement bus. This is not a complete
 stock `startplasma` environment: it does not run `plasma-workspace/env/*.sh`,
 general XDG autostart or saved-session restoration, create/update `kdedefaults`,
 or enable systemd scopes, the splash, X11 KDED or X11 tray/menu bridges.
 
-The X11 number is reserved in `/tmp` until the compositor stops. A failed
-reservation is rolled back; a stale name, socket or uncertain lock is not
-adopted or deleted automatically. After a manager crash, a fresh login skips
-occupied numbers. Before manually removing stale entries, independently verify
-that the owning manager instance has exited and both filesystem and abstract
-listeners are absent. A PID alone is not proof. KSMServer likewise fails closed
-on an occupied explicit ICE socket; a failed login's runtime is cleaned by PAM
-or exact Neosession reconciliation, not by unlinking arbitrary endpoints at
-startup.
+Plasma reserves a public X11 display and a paired setup display. The
+exec-only KWin launcher supplies both listeners and matching cookies using
+KWin's existing FD options. At login termination `xdisplay` releases only
+its reservation lockfiles and Dinit environment values. It doesn't inspect
+or remove listeners. A hard kill can leave X11 socket nodes in `/tmp` and
+cookies in the runtime until runtime cleanup. In the same login, the KWin
+launcher removes only its own known leftovers before relaunch; a fresh
+login skips occupied numbers. A lingering abstract listener can prevent a
+replacement KWin from reaching readiness and end the login. There is no
+final X11 cleanup or collision retry. Niri retains its existing reservation
+and listener teardown behavior.
+
+The sole KSMServer launcher removes only that login's stale ICE socket and
+authority file on restart; KSMServer publishes the replacement exclusively.
+For diagnostics before the runtime is removed, inspect the Dinit service
+states and runtime logs such as `kwin.log`, `ksmserver.log`, `bus.log`
+(Plasma) and `niri.log` (Niri).
 
 ## Nested Niri/Noctalia smoke test
 

@@ -1,5 +1,0 @@
-type = internal
-restart = on-failure
-depends-on = desktop-ready
-waits-for = plasma-polkit
-waits-for = plasma-powerdevil

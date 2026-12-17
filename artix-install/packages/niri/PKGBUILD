@@ -1,7 +1,7 @@
 # Based on Artix niri 26.04-1 (3ac889df64acf260df179aa1715696348b9caa66).
 pkgname=niri-sglogin
 pkgver=26.04
-pkgrel=2
+pkgrel=3
 pkgdesc='Niri Wayland compositor with opt-in supervised login endpoints'
 arch=(x86_64)
 url='https://github.com/shaitan-machine1/niri'
@@ -24,7 +24,7 @@ optdepends=(
 )
 provides=("niri=$pkgver" wayland-compositor)
 conflicts=(niri)
-_commit=b72627ccbc37a0e433708fcff05d3d14b7c78839
+_commit=5135c65845a50e1bf939f4e4b9475e9382deb879
 source=("niri::git+$url.git#commit=$_commit")
 sha256sums=('SKIP')
 _niri_features=(--no-default-features --features 'dbus xdp-gnome-screencast')

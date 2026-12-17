@@ -12,8 +12,8 @@ authority=${SEAT_CONTEXTD_AUTHORITY_FD-}
 [[ $authority =~ ^[1-9][0-9]{0,8}$ && $authority -ge 3 && -S /proc/$$/fd/$authority ]] \
     || fail 'missing delegated seat authority'
 [[ $0 == /* ]] || fail 'launch the desktop entry using its installed absolute path'
-entry=${0%/*}
-common=${entry%/*}
+entry=/usr/share/dinit.d/ssm/niri
+common=/usr/share/dinit.d/ssm
 config=${XDG_CONFIG_HOME:-${HOME:?}/.config}
 [[ $config == /* ]] || fail 'XDG_CONFIG_HOME must be absolute'
 user=$config/dinit.d/ssm/niri
@@ -25,7 +25,7 @@ user=$config/dinit.d/ssm/niri
     export LC_ALL=C
     [[ $(realpath -e -- "$runtime") == "$runtime" && -d $runtime && $(stat -c '%u:%a' -- "$runtime") == "$EUID:700" ]] \
         || fail 'runtime must be canonical and owned by this user with mode 0700'
-    for name in desktop-boot desktop-ready session-watch; do
+    for name in desktop-boot desktop-ready; do
         [[ -f $entry/$name ]] || fail "missing core service $name"
     done
     for name in private-bus xdisplay niri; do
@@ -52,18 +52,15 @@ user=$config/dinit.d/ssm/niri
     ln -sT -- "$entry/end-session" "$runtime/end-session" || fail 'cannot install login-local end-session'
 )
 
-unset DISPLAY XWAYLAND_DISPLAY XAUTHORITY WAYLAND_DISPLAY WAYLAND_SOCKET NIRI_SOCKET NIRI_END_SESSION \
-    NIRI_DISABLE_SYSTEM_MANAGER_NOTIFY PLASMA_END_SESSION SESSION_MANAGER ICEAUTHORITY \
+unset DISPLAY XWAYLAND_DISPLAY XAUTHORITY WAYLAND_DISPLAY WAYLAND_SOCKET NIRI_SOCKET \
+    NIRI_DISABLE_SYSTEM_MANAGER_NOTIFY SESSION_MANAGER ICEAUTHORITY \
     DBUS_SESSION_BUS_ADDRESS DBUS_SESSION_BUS_PID DBUS_SESSION_BUS_WINDOWID DBUS_STARTER_ADDRESS DBUS_STARTER_BUS_TYPE \
     DESKTOP_STARTUP_ID XDG_ACTIVATION_TOKEN \
     PULSE_SERVER PULSE_COOKIE PULSE_RUNTIME_PATH PIPEWIRE_REMOTE PIPEWIRE_RUNTIME_DIR \
     DINIT_CS_FD DINIT_SOCKET_PATH NOTIFY_FD SEATD_FD SEATD_SOCK LIBSEAT_BACKEND \
     KDE_FULL_SESSION KDE_SESSION_VERSION KDE_SESSION_UID KDE_APPLICATIONS_AS_SCOPE XDG_MENU_PREFIX
 export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=niri XDG_SESSION_DESKTOP=niri
-export SSM_ENTRY="$entry" DINIT_SOCKET_PATH="$runtime/dinitctl"
 export WAYLAND_DISPLAY=wayland-1 NIRI_SOCKET="$runtime/niri.sock"
 export DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime/bus"
-export NIRI_END_SESSION="$runtime/end-session"
-exec dinit --user --socket-path "$DINIT_SOCKET_PATH" \
-    --services-dir "$entry" --services-dir "$entry/boot.d" \
-    --services-dir "$common" --services-dir "$user" desktop-boot boot session-watch
+exec /usr/bin/dinit --user --services-dir "$entry" --services-dir "$entry/boot.d" \
+    --services-dir "$common" --services-dir "$user" desktop-boot

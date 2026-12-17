@@ -1,11 +1,9 @@
 type = process
-command = $SSM_ENTRY/launch-kwin
+command = /usr/bin/with-device --keep-notify-fd -- /usr/share/dinit.d/ssm/plasma/launch-kwin
 ready-notification = pipevar:NOTIFY_FD
+logfile = $XDG_RUNTIME_DIR/kwin.log
 depends-on = private-bus
 restart = on-failure
-failure-conditions = process-stops
-restart-delay = 0.5
-restart-limit-count = 2
-restart-limit-interval = 30
+failure-conditions = process-fails
 start-timeout = 30
 stop-timeout = 10

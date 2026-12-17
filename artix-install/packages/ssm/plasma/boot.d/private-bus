@@ -1,6 +1,7 @@
 type = process
-command = /usr/bin/without-seat --keep-notify-fd -- $SSM_ENTRY/launch-bus
+command = /usr/bin/without-seat -- /usr/share/dinit.d/ssm/plasma/launch-bus
 ready-notification = pipevar:NOTIFY_FD
+logfile = $XDG_RUNTIME_DIR/bus.log
 depends-on = xdisplay
 restart = false
 start-timeout = 10

@@ -1,4 +1,4 @@
 type = internal
 restart = on-failure
 depends-on.d = ./boot.d
-depends-on = desktop-ready
+waits-for = boot

@@ -1,8 +1,5 @@
 type = process
 command = /usr/bin/without-seat -- /usr/bin/plasmashell --no-respawn
-depends-on = kded-ready
 depends-on = ksmserver-ready
 restart = on-failure
-restart-limit-count = 2
-restart-limit-interval = 30
 stop-timeout = 10

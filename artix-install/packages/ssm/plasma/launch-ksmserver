@@ -1,6 +1,17 @@
-#!/bin/sh
+#!/usr/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
-set -eu
-: "${SESSION_MANAGER:?missing ICE address}"
-: "${ICEAUTHORITY:?missing ICE authority path}"
-exec /usr/bin/ksmserver --ice-address "$SESSION_MANAGER" --ice-authority "$ICEAUTHORITY"
+set -euo pipefail
+fail() { printf 'launch-ksmserver: %s\n' "$*" >&2; exit 1; }
+: "${XDG_RUNTIME_DIR:?missing session runtime}"
+socket=$XDG_RUNTIME_DIR/ksmserver.sock
+cookie=$XDG_RUNTIME_DIR/ICEauthority
+[[ ${SESSION_MANAGER-} == "unix/$(/usr/bin/uname -n):$socket" && ${ICEAUTHORITY-} == "$cookie" ]] \
+    || fail 'invalid ICE endpoint configuration'
+address=$SESSION_MANAGER
+unset SESSION_MANAGER ICEAUTHORITY
+# Dinit only invokes the launch command after the previous server has exited.
+# Do not remove symlinks or a node of the wrong type, even in the login runtime.
+[[ ! -L $socket && ( ! -e $socket || ( -S $socket && -O $socket ) ) ]] || fail 'unexpected ICE socket path'
+[[ ! -L $cookie && ( ! -e $cookie || ( -f $cookie && -O $cookie ) ) ]] || fail 'unexpected ICE authority path'
+/usr/bin/rm -f -- "$socket" "$cookie"
+exec /usr/bin/ksmserver --ice-address "$address" --ice-authority "$cookie"

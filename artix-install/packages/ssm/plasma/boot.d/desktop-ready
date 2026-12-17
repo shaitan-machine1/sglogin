@@ -1,0 +1,6 @@
+type = scripted
+command = /usr/bin/without-seat -- /usr/share/dinit.d/ssm/plasma/wait-for-bus-name org.kde.plasmashell org.kde.ActivityManager
+depends-on = plasmashell
+restart = on-failure
+start-timeout = 30
+options = start-interruptible

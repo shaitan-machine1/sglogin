@@ -1,12 +1,127 @@
-#!/usr/bin/bash
+#!/usr/bin/python3 -I
 # SPDX-License-Identifier: GPL-3.0-only
-set -euo pipefail
-: "${XDG_RUNTIME_DIR:?missing session runtime}"
-[[ ${WAYLAND_DISPLAY-} =~ ^[A-Za-z0-9_-][A-Za-z0-9_.-]*$ \
-   && ${DISPLAY-} =~ ^:(99|10[0-9]|11[0-9]|120)$ \
-   && ${XWAYLAND_DISPLAY-} == "$DISPLAY" \
-   && ${XAUTHORITY-} == "$XDG_RUNTIME_DIR/Xauthority" ]] \
-   || { printf '%s\n' 'plasma-ssm: invalid compositor endpoint configuration' >&2; exit 1; }
-exec /usr/bin/with-device --keep-notify-fd -- /usr/bin/kwin_wayland \
-    --drm --managed-libseat --socket "$WAYLAND_DISPLAY" --xwayland \
-    --reserved-xwayland-display "$DISPLAY" --xwayland-xauthority "$XAUTHORITY"
+"""Prepare login-owned X11 listeners and exec the compositor, not a supervisor."""
+import contextlib
+import fcntl
+import os
+from pathlib import Path
+import re
+import socket
+import stat
+import struct
+import sys
+
+
+X11 = Path('/tmp/.X11-unix')
+KWIN = '/usr/bin/kwin_wayland'
+
+
+def read_reservation(number):
+    with open(os.open(f'/tmp/.X{number}-lock', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as lock:
+        info = os.fstat(lock.fileno())
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or
+                stat.S_IMODE(info.st_mode) != 0o444 or lock.read(12) != f'{os.getppid():10d}\n'.encode()):
+            raise ValueError(f'display :{number} is not reserved by this Dinit')
+        return info
+
+
+def remove_owned(path, kind):
+    try:
+        existing = path.lstat()
+    except FileNotFoundError:
+        return
+    if existing.st_uid != os.getuid() or not kind(existing.st_mode):
+        raise ValueError(f'refusing to remove unexpected node at {path}')
+    path.unlink()
+
+
+def prepare_wayland(runtime, name):
+    # Never unlink a socket while another compositor holds its Wayland lock.
+    try:
+        fd = os.open(runtime / f'{name}.lock', os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        remove_owned(runtime / name, stat.S_ISSOCK)
+        return
+    with os.fdopen(fd, 'rb') as lock:
+        info = os.fstat(lock.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
+            raise ValueError('unexpected Wayland lock file')
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        remove_owned(runtime / name, stat.S_ISSOCK)
+
+
+def authority_records(displays):
+    def field(data):
+        return struct.pack('!H', len(data)) + data
+
+    cookie = os.urandom(16)
+    hostname = os.fsencode(socket.gethostname())
+    for number in displays:
+        tail = field(str(number).encode()) + field(b'MIT-MAGIC-COOKIE-1') + field(cookie)
+        yield struct.pack('!H', 256) + field(hostname) + tail  # FamilyLocal
+        yield struct.pack('!H', 65535) + field(b'') + tail    # FamilyWild
+
+
+def bind(stack, address):
+    listener = stack.enter_context(socket.socket(socket.AF_UNIX, socket.SOCK_STREAM))
+    listener.bind(address)
+    listener.listen(socket.SOMAXCONN)
+    os.set_inheritable(listener.fileno(), True)
+    return str(listener.fileno())
+
+
+def unlink_created(path, created):
+    try:
+        if os.path.samestat(path.lstat(), created):
+            path.unlink()
+    except FileNotFoundError:
+        pass
+
+
+def launch():
+    env = os.environ.copy()
+    runtime = Path(env['XDG_RUNTIME_DIR'])
+    wayland = env.pop('WAYLAND_DISPLAY')
+    display = env.pop('DISPLAY')
+    authority = Path(env.pop('XAUTHORITY'))
+    if (not runtime.is_absolute() or not re.fullmatch(r'[A-Za-z0-9_-][A-Za-z0-9_.-]*', wayland) or
+            not re.fullmatch(r':(99|10[0-9]|11[0-9]|120)', display) or
+            env.pop('XWAYLAND_DISPLAY') != display or authority != runtime / 'Xauthority'):
+        raise ValueError('invalid compositor endpoint configuration')
+    number = int(display[1:])
+    setup = number + 100
+    directory = X11.lstat()
+    if not stat.S_ISDIR(directory.st_mode) or directory.st_uid != 0 or not directory.st_mode & stat.S_ISVTX:
+        raise ValueError(f'expected a root-owned sticky directory at {X11}')
+    if not os.path.samestat(read_reservation(number), read_reservation(setup)):
+        raise ValueError('Xwayland setup lock does not match the public lock')
+
+    prepare_wayland(runtime, wayland)
+    remove_owned(authority, stat.S_ISREG)
+    public_path = X11 / f'X{number}'
+    remove_owned(public_path, stat.S_ISSOCK)
+    with contextlib.ExitStack() as stack:
+        # Bind, don't probe, the abstract listener. If another process still
+        # owns it, fail startup before notifying Dinit.
+        abstract_fd = bind(stack, '\0' + str(public_path))
+        setup_fd = bind(stack, '\0' + str(X11 / f'X{setup}'))
+        public = stack.enter_context(socket.socket(socket.AF_UNIX, socket.SOCK_STREAM))
+        public.bind(str(public_path))
+        stack.callback(unlink_created, public_path, public_path.lstat())
+        public.listen(socket.SOMAXCONN)
+        os.set_inheritable(public.fileno(), True)
+        fd = os.open(authority, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        stack.callback(unlink_created, authority, os.fstat(fd))
+        with os.fdopen(fd, 'wb') as file:
+            file.writelines(authority_records((number, setup)))
+        os.execve(KWIN, [KWIN, '--drm', '--libseat', '--socket', wayland, '--xwayland',
+                         '--xwayland-fd', str(public.fileno()), '--xwayland-fd', abstract_fd,
+                         '--xwayland-display', display, '--xwayland-initfd', setup_fd,
+                         '--xwayland-init-display', f':{setup}', '--xwayland-xauthority', str(authority)], env)
+
+
+if __name__ == '__main__':
+    try:
+        launch()
+    except (OSError, ValueError, KeyError) as error:
+        sys.exit(f'launch-kwin: {error}')

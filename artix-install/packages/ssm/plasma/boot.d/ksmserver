@@ -1,7 +1,7 @@
 type = process
-command = /usr/bin/without-seat -- $SSM_ENTRY/launch-ksmserver
+command = /usr/bin/without-seat -- /usr/share/dinit.d/ssm/plasma/launch-ksmserver
 depends-on = kwin
+logfile = $XDG_RUNTIME_DIR/ksmserver.log
 restart = on-failure
-restart-limit-count = 2
-restart-limit-interval = 30
+failure-conditions = process-fails
 stop-timeout = 10

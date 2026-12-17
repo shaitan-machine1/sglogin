@@ -1,7 +1,7 @@
 # Based on Artix plasma-workspace 6.8.3-1 (6a4d9a59d76a78737d7e84b8dd6773ea8ff4bc5b).
 pkgname=plasma-workspace-sglogin
 pkgver=6.8.3
-pkgrel=1
+pkgrel=2
 pkgdesc='KDE Plasma Workspace with opt-in supervised logout and authenticated XSMP'
 arch=(x86_64)
 url='https://github.com/shaitan-machine1/plasma-workspace'
@@ -31,7 +31,7 @@ optdepends=('appmenu-gtk-module: global menu support for some GTK3 applications'
             'xdg-desktop-portal-gtk: sync font settings to Flatpak apps')
 provides=("plasma-workspace=$pkgver")
 conflicts=(plasma-workspace plasma-wayland-session plasma-x11-session)
-_commit=c5c59e251cc2a7bf97a320ff73a4a415b4db6168
+_commit=381dcdfcf95dbf566243be54d9541198ddd3cf3c
 source=("plasma-workspace::git+$url.git#commit=$_commit")
 sha256sums=('SKIP')
 
