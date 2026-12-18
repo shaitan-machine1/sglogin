@@ -1,7 +1,7 @@
 # Based on Artix kwin 6.8.3-3 (c40617db0dd70cce99a43779d701a783399e9d12).
 pkgname=kwin-sglogin
 pkgver=6.8.3
-pkgrel=2
+pkgrel=3
 pkgdesc='KWin Wayland compositor with opt-in managed libseat and reserved Xwayland'
 arch=(x86_64)
 url='https://github.com/shaitan-machine1/kwin'
@@ -21,7 +21,7 @@ optdepends=('plasma-keyboard: virtual keyboard')
 provides=("kwin=$pkgver")
 conflicts=(kwin)
 # Both Artix backports are already in this pinned source; do not apply them again.
-_commit=99ebcddbf6dcadf2b481e42df71fbbd97718c776
+_commit=8025ceadc1a24f041ae235ee773bf73f005763bb
 source=("kwin::git+$url.git#commit=$_commit")
 sha256sums=('SKIP')
 
