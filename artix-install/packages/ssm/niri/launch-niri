@@ -9,6 +9,6 @@ set -euo pipefail
    && ${DISPLAY-} =~ ^:(99|10[0-9]|11[0-9]|120)$ \
    && ${XWAYLAND_DISPLAY-} == "$DISPLAY" ]] \
    || { printf '%s\n' 'niri-ssm: invalid compositor endpoint configuration' >&2; exit 1; }
-exec /usr/bin/with-device --keep-notify-fd -- /usr/bin/niri \
+exec /usr/bin/with-device -- /usr/bin/niri \
     --session --no-environment-import --wayland-socket "$WAYLAND_DISPLAY" --ipc-socket "$NIRI_SOCKET" \
     --x11-display "$DISPLAY" --end-session "$XDG_RUNTIME_DIR/end-session"

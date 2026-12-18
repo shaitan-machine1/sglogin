@@ -226,9 +226,9 @@ def stage(source, root, dinit, without):
     path = fake / 'with-device'
     path.write_text(f'''#!/usr/bin/bash
 set -eu
-[[ $1 == --keep-notify-fd && $2 == -- && -p /proc/$$/fd/${{NOTIFY_FD:?}} ]]
+[[ $1 == -- && -p /proc/$$/fd/${{NOTIFY_FD:?}} ]]
 [[ -S /proc/$$/fd/${{SEAT_CONTEXTD_AUTHORITY_FD:?}} ]]
-shift 2
+shift
 exec {without} -- "$@"
 ''')
     path.chmod(0o755)

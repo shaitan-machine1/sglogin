@@ -1,5 +1,5 @@
 type = process
-command = /usr/bin/with-device --keep-notify-fd -- /usr/share/dinit.d/ssm/plasma/launch-kwin
+command = /usr/bin/with-device -- /usr/share/dinit.d/ssm/plasma/launch-kwin
 ready-notification = pipevar:NOTIFY_FD
 logfile = $XDG_RUNTIME_DIR/kwin.log
 depends-on = private-bus

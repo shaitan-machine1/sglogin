@@ -14,12 +14,14 @@ is not the system init. Neosession is one runtime provider. With Neosession,
 use a login1 provider that can resolve its sessions, such as SGLogin's
 logind-compat. Do not run the `sessiond` daemon on the same containment domain.
 
-Each login runs its own user Dinit and private D-Bus. The compositor gets a fresh
-stream via `with-device`; the bus, optional services and stock Plasma processes
-start via `without-seat`, which only closes and unsets the marked authority
-FD. The entry must not pass unmarked capabilities. These wrappers do not
-make Dinit a sandbox. Do not share the Dinit control socket or seat authority
-across logins.
+Each login runs its own user Dinit and private D-Bus. `with-device` replaces
+marked authority with a fresh seatd stream for the compositor. `without-seat`
+only drops the marked authority for the bus, optional services and stock Plasma
+processes. Both preserve unrelated FDs, including Dinit's compositor readiness
+pipe. The entry must not pass unmarked capabilities; Dinit is not a sandbox.
+Do not share the Dinit control socket or seat authority across logins.
+Upgrade `seat-contextd` and both installed SSM entries together when moving to
+the flagless `with-device` launchers.
 Keep Plasma's X11/ICE cookies private to its login. Do not start another
 Xwayland Satellite from the Niri config.
 
