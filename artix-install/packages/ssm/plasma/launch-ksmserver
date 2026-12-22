@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: GPL-3.0-only
 set -euo pipefail
 fail() { printf 'launch-ksmserver: %s\n' "$*" >&2; exit 1; }
-: "${XDG_RUNTIME_DIR:?missing session runtime}"
-socket=$XDG_RUNTIME_DIR/ksmserver.sock
-cookie=$XDG_RUNTIME_DIR/ICEauthority
+: "${SESSION_RUNTIME_DIR:?missing session runtime}"
+socket=$SESSION_RUNTIME_DIR/ksmserver.sock
+cookie=$SESSION_RUNTIME_DIR/ICEauthority
 [[ ${SESSION_MANAGER-} == "unix/$(/usr/bin/uname -n):$socket" && ${ICEAUTHORITY-} == "$cookie" ]] \
     || fail 'invalid ICE endpoint configuration'
 address=$SESSION_MANAGER

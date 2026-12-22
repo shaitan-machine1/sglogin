@@ -1,0 +1,105 @@
+#!/usr/bin/bash
+# SPDX-License-Identifier: GPL-3.0-only
+# Sourced by the desktop entry. Keep its PID through the final exec.
+set -euo pipefail
+fail() { printf '%s-ssm: %s\n' "$desktop" "$*" >&2; exit 1; }
+
+runtime=${SESSION_RUNTIME_DIR-}
+authority=${SEAT_CONTEXTD_AUTHORITY_FD-}
+[[ $runtime =~ ^(/[A-Za-z0-9._-]+)+$ && ! $runtime/ =~ /\.\.?/ && ! -L $runtime ]] \
+    || fail 'expected an absolute SESSION_RUNTIME_DIR with a real directory at its final component'
+[[ ${XDG_RUNTIME_DIR-} == /* && -d $XDG_RUNTIME_DIR && -x $XDG_RUNTIME_DIR && ! $XDG_RUNTIME_DIR -ef $runtime ]] \
+    || fail 'expected a separate, accessible shared XDG_RUNTIME_DIR from PAM'
+[[ $authority =~ ^[1-9][0-9]{0,8}$ && $authority -ge 3 && -S /proc/$$/fd/$authority ]] \
+    || fail 'missing delegated seat authority'
+[[ $0 == /* ]] || fail 'launch the desktop entry using its installed absolute path'
+common=/usr/share/dinit.d/ssm
+entry=$common/$desktop
+config=${XDG_CONFIG_HOME:-${HOME:?}/.config}
+[[ $config == /* ]] || fail 'XDG_CONFIG_HOME must be absolute'
+user=$config/dinit.d/ssm/$desktop
+
+# No raw seat authority in setup utilities. Check actual sockaddr_un paths
+# in bytes, including KSMServer's temporary directory beside its socket.
+(
+    exec {authority}>&-
+    export LC_ALL=C
+    [[ -d $runtime && $(stat -c '%u:%a' -- "$runtime") == "$EUID:700" ]] \
+        || fail 'login runtime must be owned by this user with mode 0700'
+    sockets=(dinitctl bus wayland pulse/native pipewire-0 pipewire-0-manager)
+    if [[ $desktop == plasma ]]; then
+        sockets+=(ksmserver.sock iXXXXXX/s)
+    else
+        sockets+=(niri.sock)
+    fi
+    for socket in "${sockets[@]}"; do
+        path=$runtime/$socket
+        (( ${#path} < 108 )) || fail "Unix socket path too long: $path"
+    done
+    [[ -f $entry/desktop-boot ]] || fail 'missing desktop-boot'
+    for name in "${core_services[@]}"; do
+        [[ -f $entry/boot.d/$name ]] || fail "missing core service $name"
+    done
+    if [[ $desktop == niri ]]; then
+        [[ -f $entry/desktop-ready ]] || fail 'missing desktop-ready'
+    fi
+    mkdir -p -- "$user/boot.d"
+    if [[ ! -e $user/boot && ! -L $user/boot ]]; then
+        stage=$(mktemp -- "$user/.boot.XXXXXXXX")
+        trap 'rm -f -- "$stage"' EXIT
+        cp -- "$entry/user-boot" "$stage"
+        ln -T -- "$stage" "$user/boot" || [[ -f $user/boot ]] || fail 'cannot initialize user boot'
+    fi
+    [[ -f $user/boot && -r $user/boot ]] || fail 'user boot must be a readable service definition'
+    shopt -s nullglob
+    declare -A seen=()
+    for dir in "$entry" "$entry/boot.d" "$common" "$user"; do
+        for file in "$dir"/*; do
+            [[ ! -d $file || -L $file ]] || continue
+            name=${file##*/}
+            [[ -z ${seen[$name]+x} ]] || fail "ambiguous definition: $name ($dir and ${seen[$name]})"
+            seen[$name]=$dir
+        done
+    done
+    mkdir -m 0700 -- "$runtime/pulse" || fail 'cannot create login-local Pulse runtime'
+    ln -sT -- "$entry/end-session" "$runtime/end-session" || fail 'cannot install login-local end-session'
+)
+
+unset DISPLAY XWAYLAND_DISPLAY XAUTHORITY WAYLAND_DISPLAY WAYLAND_SOCKET NIRI_SOCKET \
+    NIRI_DISABLE_SYSTEM_MANAGER_NOTIFY NIRI_END_SESSION SESSION_MANAGER ICEAUTHORITY \
+    DBUS_SESSION_BUS_ADDRESS DBUS_SESSION_BUS_PID DBUS_SESSION_BUS_WINDOWID DBUS_STARTER_ADDRESS DBUS_STARTER_BUS_TYPE \
+    DESKTOP_STARTUP_ID XDG_ACTIVATION_TOKEN \
+    PULSE_SERVER PULSE_COOKIE PULSE_RUNTIME_PATH PIPEWIRE_REMOTE PIPEWIRE_RUNTIME_DIR \
+    DINIT_CS_FD DINIT_SOCKET_PATH NOTIFY_FD SEATD_FD SEATD_SOCK LIBSEAT_BACKEND \
+    KDE_FULL_SESSION KDE_SESSION_VERSION KDE_SESSION_UID KDE_APPLICATIONS_AS_SCOPE XDG_MENU_PREFIX \
+    SGLOGIN_XLOCK_DISPLAY SGLOGIN_XLOCK_TOKEN SGLOGIN_XLOCK_PID
+export XDG_SESSION_TYPE=wayland WAYLAND_DISPLAY="$runtime/wayland"
+export DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime/bus"
+export PIPEWIRE_RUNTIME_DIR="$runtime" PULSE_RUNTIME_PATH="$runtime/pulse"
+
+if [[ $desktop == plasma ]]; then
+    host=$(exec {authority}>&-; uname -n)
+    [[ $host =~ ^[A-Za-z0-9._-]+$ ]] || fail 'invalid hostname for the local ICE endpoint'
+    export XDG_CURRENT_DESKTOP=KDE XDG_SESSION_DESKTOP=KDE
+    export KDE_FULL_SESSION=true KDE_SESSION_VERSION=6 KDE_SESSION_UID=$EUID XDG_MENU_PREFIX=plasma-
+    export XDG_CONFIG_DIRS="$config/kdedefaults:${XDG_CONFIG_DIRS:-/etc/xdg}"
+    export XAUTHORITY="$runtime/Xauthority"
+    export SESSION_MANAGER="unix/$host:$runtime/ksmserver.sock" ICEAUTHORITY="$runtime/ICEauthority"
+else
+    export XDG_CURRENT_DESKTOP=niri XDG_SESSION_DESKTOP=niri NIRI_SOCKET="$runtime/niri.sock"
+fi
+
+source "$entry/reserve-xdisplay"
+reservation=$(exec {authority}>&-; xlock_reserve "$desktop")
+read -r SGLOGIN_XLOCK_DISPLAY SGLOGIN_XLOCK_TOKEN <<< "$reservation"
+export SGLOGIN_XLOCK_DISPLAY SGLOGIN_XLOCK_TOKEN SGLOGIN_XLOCK_PID=$$
+export DISPLAY=":$SGLOGIN_XLOCK_DISPLAY" XWAYLAND_DISPLAY=":$SGLOGIN_XLOCK_DISPLAY"
+trap '(exec {authority}>&-; xlock_release "$desktop" rollback) || :' EXIT
+# Bash can exit without running EXIT on exec failure under errexit, even
+# with execfail. Return from the failed exec and exit explicitly instead.
+shopt -s execfail
+set +e
+exec /usr/bin/dinit --session --on-exit "/usr/share/dinit/session/$desktop/on-exit" \
+    --services-dir "$entry" --services-dir "$entry/boot.d" \
+    --services-dir "$common" --services-dir "$user" desktop-boot
+exit "$?"

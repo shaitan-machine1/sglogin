@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-only
-: "${XDG_RUNTIME_DIR:?missing session runtime directory}"
-case "$XDG_RUNTIME_DIR" in
+: "${SESSION_RUNTIME_DIR:?missing session runtime directory}"
+case "$SESSION_RUNTIME_DIR" in
     /*) ;;
     *) printf '%s\n' 'end-session: expected an absolute session runtime directory' >&2; exit 1 ;;
 esac
@@ -9,4 +9,4 @@ unset DINIT_SOCKET_PATH
 [ -x /usr/bin/dinitctl ] || { printf '%s\n' 'end-session: dinitctl not executable' >&2; exit 1; }
 # Detach from the caller's session and return after the fork. Dinit may stop
 # the caller itself; never wait for shutdown, and retain stderr for errors.
-exec /usr/bin/setsid --fork /usr/bin/dinitctl --user shutdown </dev/null >&2
+exec /usr/bin/setsid --fork /usr/bin/dinitctl --session shutdown </dev/null >&2

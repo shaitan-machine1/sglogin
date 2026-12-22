@@ -4,8 +4,8 @@ These recipes build independently installable session and seat components and a
 scoped login1 compatibility profile. Use stock Artix polkit, NetworkManager and
 UPower. The existing daemon-based profile can use stock Niri and Noctalia
 with the maintained C libseat. The separate [Dinit desktop entries](ssm/README.md)
-use pinned Niri and Plasma forks. Niri (SSM) needs a per-login runtime directory,
-which Neosession can supply, and does not require changing the system init. The
+use pinned Niri and Plasma forks, Sessiond’s login runtime and the
+session-capable Dinit build. They do not require changing system init. The
 client library matches the Artix libelogind 257.16 ABI. The login1 daemon API
 is scoped; the new entries do not establish full Plasma or logind parity.
 
@@ -21,7 +21,7 @@ For installation, service commands, and rollback, see the [Artix installation gu
 
 | Recipe | Outputs |
 | --- | --- |
-| `sessiond` | `sessiond` (daemon, SDK and PAM includes) or mutually exclusive `neosession` (daemonless PAM, per-login runtime, and `sessionctl` recovery) |
+| `sessiond` | Local SDK, single PAM module, shared-resource daemon and `sessionctl` recovery |
 | `multiseatd` | `seat-contextd`, `seat-deviced`, `seat-powerd`; one process per daemon, not per seat |
 | `libseat` | Maintained C libseat with the seat-contextd backend; no seatd daemon |
 | `greetd` | `greetd-multiseatd`, based on upstream greetd with native context integration |
@@ -30,6 +30,7 @@ For installation, service commands, and rollback, see the [Artix installation gu
 | `s6/user/service-manager` | `s6-user-service-manager` |
 | `s6/user/services/{dbus,pipewire}` | `dbus-s6-user`, `pipewire-s6-user` (PipeWire, PulseAudio compatibility and WirePlumber) |
 | `s6/frontend` | `sglogin-s6-frontend`, a drop-in package with the user configuration patch |
+| `dinit/base` | `dinit-base` (session-capable manager and client); `dinit` (optional init-specific binaries and hooks) |
 | `dinit/system-services` | `sglogin-seat-group-dinit`, `sessiond-dinit`, `seat-contextd-dinit`, `seat-deviced-dinit`, `seat-powerd-dinit`, `logind-compat-dinit`, and optional `greetd-seat0-dinit` and `greetd-seat1-dinit` |
 | `dinit/user/service-manager` | `dinit-user-service-manager`; pair with stock Artix `dbus-dinit-user` and optional stock audio services |
 | `niri`, `kwin`, `plasma-workspace` | Pinned `niri-sglogin`, `kwin-sglogin`, and `plasma-workspace-sglogin` builds; ordinary launches and opt-in supervised modes |
@@ -50,8 +51,8 @@ compat package owns `/usr/bin/loginctl`, `logind-compat-s6` supplies the
 `logind` bundle membership, and stock Artix polkit needs no SGLogin patch.
 Do not run the old per-seat multiseatd processes or stock elogind alongside
 this profile. `logind-compat` requires `seat-contextd` and `seat-powerd`.
-It reads the same local session inventory with either PAM profile; it neither
-requires nor starts the sessiond daemon. It provides `logind`, `libelogind`,
+It reads Sessiond’s local scope inventory without requiring or starting the
+Sessiond daemon. It provides `logind`, `libelogind`,
 `libelogind.so=0-64`, and
 `liblogind=257.16`, with matching headers, linker name, pkg-config file and
 upstream NSS module. It does not provide `libsystemd.so.0` or the stock
@@ -64,8 +65,8 @@ NSS file does not enable it in `nsswitch.conf`. Keep Artix `base` installed.
 ## System startup
 
 Install the system service packages for the active init, not both sets. Choose
-exactly one `user-service-manager` provider for the **daemon-based** sessiond
-profile, and enable `sessiond` separately. A provider can be chosen independently
+exactly one `user-service-manager` provider for the Sessiond per-user manager,
+and enable `sessiond` separately. A provider can be chosen independently
 of the system init; see [s6](s6/user/service-manager/README.md)
 and [dinit](dinit/user/service-manager/README.md) for user service setup.
 The s6 user manager requires s6-rc 0.8.0.2 or newer. Build the patched frontend
@@ -125,16 +126,29 @@ sessiond prerequisite. Use the seat-powerd and logind-compat package versions
 from the same update: the native inhibitor list changed, but login1 did not.
 
 The supplied greetd PAM stacks reach Artix's `system-login` stack, as do
-stock console and PAM-enabled SSH logins. `artix-install/pam.sh enable sessiond`
-or `artix-install/pam.sh enable neosession` selects one central include before
-session `pam_env`; do not add entrypoint-specific copies. Installing
-`greetd-multiseatd` does not install or select either PAM session provider.
-This branch's older installer and installation guide do not select the
-Neosession profile. In the daemon profile, PAM opens locally, but optional
-runtime readiness can fail if a login races sessiond startup. Neosession uses
-no user-manager provider. Its root-only `sessionctl reconcile` checks every UID
-and session for verified abandoned Neosession logins; it needs neither D-Bus
-nor a session daemon.
+stock console and PAM-enabled SSH logins. `artix-install/pam.sh enable` takes
+no profile; it adds the central `session include sessiond-session` before
+session `pam_env`. Do not add entrypoint-specific copies. Installing a
+package does not change the PAM selection. An intact managed block that
+still includes `neosession-session` is changed only by explicit, confirmed
+`pam.sh update`; an already-correct entry is a no-op. The older installer
+and installation guide are not cutover instructions for this cohort.
+
+Before cutover, verify that the effective `/etc/pam.d/sessiond-session`
+loads `session required pam_sessiond.so`, not the old split modules; check
+any package-provided `.pacnew` separately. Verify `/etc/pam.d/sessiond-user`
+still selects the private non-recursive manager stack and remove the obsolete
+`runtime_parent` setting from `/etc/sessiond.conf` before starting the new
+daemon. These files can retain old contents on upgrade. No running login
+is migrated. Sessiond alone must own `/run/user/<uid>`; do not run another
+runtime manager there. PAM opens the login locally; a daemon outage or
+optional shared runtime failure leaves `XDG_RUNTIME_DIR` unset.
+
+Root can use `sessionctl reconcile-sessions` for abandoned login scopes and
+login runtimes without a bus. `sessionctl cleanup-user-runtime UID` asks the
+running daemon to retry normal shared runtime cleanup; it requires no ready
+login or linger and drains the manager first. Neither command sweeps X11.
+
 Reserve VTs 7–11 for seat-contextd and
 leave a separate recovery VT/SSH path. These are target configuration choices,
 not effects of running a package build. The profile doesn't ship a udev rule
@@ -143,7 +157,8 @@ not removed by upgrading the packages.
 
 In the stock Niri login, configure Noctalia without the default uncoordinated
 fallbacks. The separate supervised Niri entry uses login1 power requests and
-its explicit Niri logout hook; it does not need a logout command override:
+Niri’s committed quit helper. See the desktop README for the stock Noctalia
+IPC limitation:
 
 ```toml
 [shell.session.power]

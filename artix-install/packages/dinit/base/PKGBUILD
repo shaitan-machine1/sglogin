@@ -1,0 +1,56 @@
+# Derived from Artix's dinit 0.23.0-1 recipe (338387c477b98fb759f718adfefed497ea29452d).
+pkgbase=dinit
+pkgname=(dinit dinit-base)
+pkgver=0.23.0
+pkgrel=2
+pkgdesc='Service monitoring/init system with native login session scope'
+arch=(x86_64)
+url='https://github.com/shaitan-machine1/dinit'
+license=(GPL-3.0-only Apache-2.0)
+makedepends=(git libcap libgcc libstdc++ glibc)
+checkdepends=(python)
+_commit=886ff39b1aeab55ce57eabdc4c4bf708a3dc35a1
+_hooks=8ff71431b243c701771135ae6f5ea606e9172b9a
+_artix=338387c477b98fb759f718adfefed497ea29452d
+source=("dinit::git+$url.git#commit=$_commit"
+        "alpm-hooks::git+https://gitea.artixlinux.org/artix/alpm-hooks.git#commit=$_hooks"
+        "artix-dinit::git+https://gitea.artixlinux.org/packages/dinit.git#commit=$_artix"
+        dinit.install)
+sha256sums=('SKIP' 'SKIP' 'SKIP' '234207e332e0870a65f3e90578de81c28f12889516e9655af850473b16bb409e')
+
+build() {
+  make -C dinit CXXFLAGS+="-std=c++17"
+}
+
+check() {
+  make -C dinit check
+  python3 dinit/src/igr-tests/session-scope.py
+}
+
+_licenses() {
+  install -Dm644 "$srcdir/dinit/"{COPYING,LICENSE,NOTICE,CONTRIBUTORS} \
+    -t "$pkgdir/usr/share/licenses/$pkgname/"
+}
+
+package_dinit-base() {
+  pkgdesc='Service monitoring/init system -- base package with native login session scope'
+  depends=(glibc libcap libgcc libstdc++)
+  provides=('dinit-session-scope=1')
+  install=dinit.install
+  make -C dinit DESTDIR="$pkgdir/" SBINDIR=/usr/bin BUILD_SHUTDOWN=no install
+  _licenses
+}
+
+package_dinit() {
+  pkgdesc='Service monitoring/init system -- init package'
+  depends=("dinit-base=$pkgver-$pkgrel" dinit-rc libgcc libstdc++ glibc sh)
+  provides=(svc-manager)
+  conflicts=(svc-manager)
+  make -C dinit DESTDIR="$pkgdir/" SBINDIR=/usr/bin BUILD_SHUTDOWN=yes install
+  rm -f "$pkgdir/usr/bin/"{dinit,dinit-check,dinitctl,dinit-monitor}
+  rm -rf "$pkgdir/usr/share/man/man5"
+  rm -f "$pkgdir/usr/share/man/man8/"{dinit,dinit-check,dinitctl,dinit-monitor}.8
+  make -C alpm-hooks DESTDIR="$pkgdir/" install_dinit
+  install -Dm755 "$srcdir/artix-dinit/dinit-init" "$pkgdir/usr/bin/dinit-init"
+  _licenses
+}

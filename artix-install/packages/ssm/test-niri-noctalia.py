@@ -62,8 +62,34 @@ def broker(address, journal):
         server.remove_from_connection()
 
 
+def audio_probe():
+    import dbus
+    import dbus.service
+    from dbus.mainloop.glib import DBusGMainLoop
+    from gi.repository import GLib
+
+    class Probe(dbus.service.Object):
+        @dbus.service.method('org.sglogin.AudioProbe', out_signature='bb')
+        def Check(self):
+            runtime = Path(os.environ['SESSION_RUNTIME_DIR'])
+            assert os.environ['PIPEWIRE_RUNTIME_DIR'] == str(runtime)
+            assert os.environ['PULSE_RUNTIME_PATH'] == str(runtime / 'pulse')
+            assert not {'PULSE_SERVER', 'PIPEWIRE_REMOTE', 'NOTIFY_FD', 'SEAT_CONTEXTD_AUTHORITY_FD'} & os.environ.keys()
+            return tuple(sp.run(command, capture_output=True, timeout=3).returncode == 0 for command in
+                         [('pw-cli', 'info', '0'), ('pactl', 'info')])
+
+    DBusGMainLoop(set_as_default=True)
+    name = dbus.service.BusName('org.sglogin.AudioProbe', bus=dbus.SessionBus(), do_not_queue=True)
+    probe = Probe(name, '/AudioProbe')
+    try:
+        GLib.MainLoop().run()
+    finally:
+        probe.remove_from_connection()
+
+
 def prepare(root, args):
     shutil.copytree(args.stage / 'usr/share/dinit.d/ssm', root / 'ssm')
+    shutil.copytree(args.stage / 'usr/share/dinit/session', root / 'hooks')
     config = root / 'config'
     (config / 'niri').mkdir(parents=True)
     (config / 'niri/config.kdl').write_text(f'''hotkey-overlay {{ skip-at-startup; }}
@@ -86,7 +112,8 @@ xwayland-satellite {{ path "{args.satellite}"; }}
     xwayland.parent.mkdir()
     xwayland.write_text(f'''#!/bin/sh
 set -eu
-printf '%s\\n' "$@" > "$XDG_RUNTIME_DIR/Xwayland.args"
+LOG_RUNTIME=${{SESSION_RUNTIME_DIR:-$XDG_RUNTIME_DIR}}
+printf '%s\\n' "$@" > "$LOG_RUNTIME/Xwayland.args"
 exec {shlex.quote(server)} "$@"
 ''')
     xwayland.chmod(0o755)
@@ -112,18 +139,19 @@ for arg do
     esac
 done
 export WAYLAND_DISPLAY={parent_socket}
-exec {args.niri} --config {config / 'niri/config.kdl'} "${{args[@]}}" >> "$XDG_RUNTIME_DIR/niri.log" 2>&1
+exec {args.niri} --config {config / 'niri/config.kdl'} "${{args[@]}}" >> "$SESSION_RUNTIME_DIR/niri.log" 2>&1
 ''')
     runner.chmod(0o755)
     shell = root / 'noctalia-launch'
     shell.write_text(f'''#!/bin/sh
 export WAYLAND_DEBUG=client
-exec {shlex.quote(str(args.noctalia / 'usr/bin/noctalia'))} >> "$XDG_RUNTIME_DIR/noctalia.log" 2>&1
+exec {shlex.quote(str(args.noctalia / 'usr/bin/noctalia'))} >> "$SESSION_RUNTIME_DIR/noctalia.log" 2>&1
 ''')
     shell.chmod(0o755)
-    for file in (root / 'ssm/niri').rglob('*'):
+    for file in [*(root / 'ssm/niri').rglob('*'), root / 'hooks/niri/on-exit']:
         if file.is_file():
             text = file.read_text().replace('/usr/share/dinit.d/ssm', str(root / 'ssm'))
+            text = text.replace('/usr/share/dinit/session', str(root / 'hooks'))
             text = re.sub(r'/usr/bin/(dinit|dinitctl)\b', lambda m: str(args.dinit / m[1]), text)
             file.write_text(text.replace('/usr/bin/without-seat', str(args.without_seat))
                             .replace('/usr/bin/with-device', str(args.with_device))
@@ -132,8 +160,13 @@ exec {shlex.quote(str(args.noctalia / 'usr/bin/noctalia'))} >> "$XDG_RUNTIME_DIR
         path = root / 'ssm' / name
         path.write_text(path.read_text().replace('/usr/bin/without-seat', str(args.without_seat))
                         .replace('/usr/bin/noctalia', str(shell)))
-    for path in ('home', 'weston', 'data'):
+    for path in ('home', 'weston', 'data', 'shared'):
         (root / path).mkdir(mode=0o700)
+    services = root / 'data/dbus-1/services'
+    services.mkdir(parents=True)
+    (services / 'org.sglogin.AudioProbe.service').write_text(
+        '[D-BUS Service]\nName=org.sglogin.AudioProbe\n'
+        f'Exec={sys.executable} -B {Path(__file__).resolve()} --audio-probe\n')
     return parent_socket
 
 
@@ -143,9 +176,9 @@ def verify(root, args, session):
     runtime = session.root
     lock = session.display()
     display = ':' + lock.name[2:-5]
-    client_env = session.env | {'WAYLAND_DISPLAY': 'wayland-1', 'DISPLAY': display,
+    client_env = session.env | {'WAYLAND_DISPLAY': str(runtime / 'wayland'), 'DISPLAY': display,
         'NIRI_SOCKET': str(runtime / 'niri.sock'), 'DBUS_SESSION_BUS_ADDRESS': f'unix:path={runtime}/bus',
-        'PULSE_SERVER': f'unix:{runtime}/pulse/native'}
+        'PIPEWIRE_RUNTIME_DIR': str(runtime), 'PULSE_RUNTIME_PATH': str(runtime / 'pulse')}
     client_env.pop('SEAT_CONTEXTD_AUTHORITY_FD')
     client_env.pop('XAUTHORITY')
 
@@ -172,38 +205,67 @@ def verify(root, args, session):
     assert display in command and '-auth' not in command and '-ac' not in command, command
     assert not (runtime / 'Xauthority').exists(), 'unexpected SSM cookie file'
     print('Reserved display started Xwayland on demand without SSM cookie overrides', flush=True)
-    assert not (runtime / 'pipewire-0').exists()
+    call('wayland-info')
+    assert not (runtime / 'pipewire-0').exists() and not (runtime / 'pulse/native').exists()
+    assert call('pactl', 'info', check=False, timeout=3).returncode != 0
+
+    def activated_audio():
+        reply = call('dbus-send', '--session', '--print-reply', '--reply-timeout=7000',
+                     '--dest=org.sglogin.AudioProbe', '/AudioProbe', 'org.sglogin.AudioProbe.Check', timeout=8)
+        return re.findall(rb'boolean (true|false)', reply.stdout)
+
+    assert activated_audio() == [b'false', b'false']
     before = snapshot(root / 'before.png')
     session.ctl('enable', 'noctalia')
-    fixture.wait_for(lambda: msg('log-level-status', check=False).returncode == 0, 'Noctalia IPC')
     shell_log = runtime / 'noctalia.log'
-    fixture.wait_for(lambda: 'get_layer_surface' in shell_log.read_text(), 'Noctalia Wayland layer')
+    fixture.wait_for(lambda: shell_log.exists() and 'get_layer_surface' in shell_log.read_text(), 'Noctalia Wayland layer')
+    if args.expect_stock_ipc_failure:
+        fixture.wait_for(lambda: 'IPC disabled: bind() failed:' in shell_log.read_text(), 'stock IPC path failure')
+        assert msg('log-level-status', check=False).returncode != 0
+        print('Known non-pass: stock Noctalia IPC cannot use an absolute WAYLAND_DISPLAY', flush=True)
+    else:
+        fixture.wait_for(lambda: msg('log-level-status', check=False).returncode == 0, 'Noctalia IPC')
     time.sleep(.9)
     after = snapshot(root / 'shell.png')
     assert len(before) == len(after) and sum(a != b for a, b in zip(before, after)) > 3000, 'no visible shell change'
-    print('Stock Noctalia answered IPC and rendered with no audio services', flush=True)
+    print('Stock Noctalia rendered with no audio services', flush=True)
 
     session.ctl('enable', 'pipewire-session')
     fixture.wait_for(lambda: call('pw-cli', 'info', '0', check=False, timeout=3).returncode == 0, 'PipeWire round trip')
     fixture.wait_for(lambda: call('pactl', 'info', check=False, timeout=3).returncode == 0, 'Pulse round trip')
     assert b'Server Name: PulseAudio (on PipeWire' in call('pactl', 'info').stdout
-    module = call('pactl', 'load-module', 'module-null-sink', 'sink_name=ssm_fixture').stdout.decode().strip()
-    try:
-        clip = root / 'silence.wav'
-        with wave.open(str(clip), 'wb') as wav:
-            wav.setnchannels(1)
-            wav.setsampwidth(2)
-            wav.setframerate(48000)
-            wav.writeframes(b'\x00' * 48000)
-        call('paplay', '--device=ssm_fixture', clip)
-    finally:
-        call('pactl', 'unload-module', module)
+    assert activated_audio() == [b'true', b'true']
+    if not args.routing_only:
+        module = call('pactl', 'load-module', 'module-null-sink', 'sink_name=ssm_fixture').stdout.decode().strip()
+        try:
+            clip = root / 'silence.wav'
+            with wave.open(str(clip), 'wb') as wav:
+                wav.setnchannels(1)
+                wav.setsampwidth(2)
+                wav.setframerate(48000)
+                wav.writeframes(b'\x00' * 48000)
+            call('paplay', '--device=ssm_fixture', clip, timeout=15)
+        finally:
+            call('pactl', 'unload-module', module)
     assert session.ctl('is-started', 'wireplumber', check=False).returncode == 0
     fixture.wait_for(lambda: 'connected to daemon' in shell_log.read_text(), 'Noctalia joining late audio')
-    print('PipeWire, WirePlumber, Noctalia audio reconnect and Pulse null-sink playback passed', flush=True)
+    playback = '' if args.routing_only else ' and null-sink playback'
+    print(f'PipeWire/Pulse round trips and Noctalia late audio connection{playback} passed', flush=True)
 
-    # Do not configure a logout override. Stock Noctalia dispatches a native
-    # Niri Quit; the real hook must stop this Dinit and the independent audio.
+    # A dangling helper must not fall back to native quit. Restore the real
+    # helper and verify committed quit stops Dinit and the independent audio.
+    helper = runtime / 'end-session'
+    original = helper.readlink()
+    helper.unlink()
+    try:
+        helper.symlink_to(runtime / 'missing-helper')
+        call(args.niri, 'msg', 'action', 'quit', '--skip-confirmation', check=False)
+        fixture.wait_for(lambda: 'cannot resolve end-session helper' in (runtime / 'niri.log').read_text(),
+                         'dangling helper diagnostic')
+        assert session.ready()
+    finally:
+        helper.unlink()
+        helper.symlink_to(original)
     with contextlib.ExitStack() as handles:
         processes = {}
         for service in ('niri', 'private-bus', 'noctalia', 'pipewire', 'pipewire-pulse', 'wireplumber'):
@@ -213,7 +275,10 @@ def verify(root, args, session):
             fd = os.pidfd_open(int(match[1]))
             handles.callback(os.close, fd)
             processes[service] = fd
-        msg('session', 'logout')
+        if args.expect_stock_ipc_failure:
+            call(args.niri, 'msg', 'action', 'quit', '--skip-confirmation')
+        else:
+            msg('session', 'logout')
         session.proc.wait(timeout=14)
         for service, fd in processes.items():
             poll = select.poll()
@@ -221,13 +286,12 @@ def verify(root, args, session):
             assert poll.poll(0), f'{service} survived Dinit shutdown'
     assert not lock.exists() and not Path(f'/tmp/.X11-unix/X{display[1:]}').exists()
     # Wayland can leave a socket node even on orderly stop. Here there is no
-    # PAM host; Neosession owns deletion of the whole runtime in a real login.
-    for endpoint in ('dinitctl', 'bus', 'niri.sock', 'wayland-1', 'pipewire-0', 'pulse/native',
-                     'noctalia-wayland-1.sock'):
+    # PAM host; Sessiond owns deletion of the whole runtime in a real login.
+    for endpoint in ('dinitctl', 'bus', 'niri.sock', 'wayland', 'pipewire-0', 'pulse/native'):
         with socket.socket(socket.AF_UNIX) as client:
             client.settimeout(.5)
             assert client.connect_ex(str(runtime / endpoint)) in (errno.ENOENT, errno.ECONNREFUSED), endpoint
-    print('Stock Noctalia logout stopped Dinit and audio and released X11', flush=True)
+    print('Committed Niri logout stopped Dinit and audio and released X11', flush=True)
 
 
 def verify_ordinary_niri(root, args, parent_socket, env):
@@ -241,6 +305,8 @@ def verify_ordinary_niri(root, args, parent_socket, env):
         ordinary_env = env | {'XDG_RUNTIME_DIR': str(runtime), 'WAYLAND_DISPLAY': str(parent_socket),
                               'DBUS_SESSION_BUS_ADDRESS': f'unix:path={runtime}/absent-bus'}
         ordinary_env.pop('XAUTHORITY')
+        if off:
+            ordinary_env['SESSION_RUNTIME_DIR'] = str(runtime)  # existing runtime, truly absent helper
         locks = set(Path('/tmp').glob('.X*-lock'))
         with (runtime / 'niri.log').open('w') as log, sp.Popen(
                 [args.niri, '--config', config], env=ordinary_env, stdout=log, stderr=sp.STDOUT) as proc:
@@ -261,17 +327,35 @@ def verify_ordinary_niri(root, args, parent_socket, env):
                     lock = allocated.pop()
                     assert lock.read_text().strip() == str(proc.pid)
                     assert Path(f'/tmp/.X11-unix/{lock.name[1:-5]}').is_socket()
+                ipc = next(runtime.glob('niri.*.sock'))
+                # Native quit can close IPC before delivering the action reply.
+                result = sp.run([args.niri, 'msg', 'action', 'quit', '--skip-confirmation'],
+                                env=ordinary_env | {'NIRI_SOCKET': str(ipc)}, capture_output=True, timeout=5)
+                assert proc.wait(timeout=10) == 0, (result.stderr, (runtime / 'niri.log').read_text())
             finally:
-                proc.terminate()
-                proc.wait(timeout=10)
+                if proc.poll() is None:
+                    proc.terminate()
+                    proc.wait(timeout=10)
         assert set(Path('/tmp').glob('.X*-lock')) == locks
-    print('Ordinary Niri allocated its own display and still honored config-level off', flush=True)
+    print('Ordinary Niri retained display discovery and native quit with no helper', flush=True)
+
+
+def assert_unused(listener):
+    try:
+        connection, address = listener.accept()
+    except BlockingIOError:
+        return
+    connection.close()
+    raise AssertionError(f'login client contacted shared audio endpoint {listener.getsockname()}')
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for option in ('stage', 'dinit', 'with-device', 'without-seat', 'niri', 'satellite', 'noctalia'):
         parser.add_argument(f'--{option}', required=True, type=lambda p: Path(p).resolve(strict=True))
+    parser.add_argument('--routing-only', action='store_true', help='test audio connectivity without playing a sample')
+    parser.add_argument('--expect-stock-ipc-failure', action='store_true',
+                        help='verify the stock absolute-display IPC failure, then use Niri IPC to log out')
     parser.add_argument('--logs', type=lambda p: Path(p).absolute(), help='new directory to retain logs/screenshots')
     args = parser.parse_args()
     # Require an unprivileged user's root mapping, with no host interfaces in
@@ -309,6 +393,15 @@ def main():
                       '--print-address=1']).split(',guid=')[0] == address
         assert child([sys.executable, '-B', __file__, '--recording-broker', address, root / 'broker.log']) == 'ready'
         parent_socket = prepare(root, args)
+        shared = root / 'shared'
+        (shared / 'pulse').mkdir()
+        shared_paths = [shared / 'pipewire-0', shared / 'pulse/native']
+        for path in shared_paths:
+            listener = children.enter_context(socket.socket(socket.AF_UNIX))
+            listener.bind(str(path))
+            listener.listen()
+            listener.setblocking(False)
+            children.callback(lambda endpoint=listener: assert_unused(endpoint))
         assets = args.noctalia / 'usr/share/noctalia/assets'
         env = {'PATH': f'{args.dinit}:{root / "bin"}:/usr/bin', 'LANG': 'C.UTF-8', 'HOME': str(root / 'home'),
                'XAUTHORITY': str(root / 'stale-xauthority'),
@@ -328,7 +421,7 @@ def main():
             session = None
             try:
                 fixture.wait_for(parent_socket.is_socket, 'headless Weston')
-                session = fixture.Session(root, env, 'niri', 1)
+                session = fixture.Session(root, env | {'XDG_RUNTIME_DIR': str(root / 'shared')}, 'niri', 1)
                 verify(root, args, session)
                 verify_ordinary_niri(root, args, parent_socket, env)
             except BaseException:
@@ -356,5 +449,7 @@ def main():
 if __name__ == '__main__':
     if len(sys.argv) == 4 and sys.argv[1] == '--recording-broker':
         broker(sys.argv[2], Path(sys.argv[3]))
+    elif sys.argv[1:] == ['--audio-probe']:
+        audio_probe()
     else:
         main()

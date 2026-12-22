@@ -1,7 +1,0 @@
-type = scripted
-working-dir = $HOME
-command = /usr/bin/without-seat -- /usr/share/dinit.d/ssm/niri/reserve-xdisplay start
-stop-command = /usr/bin/without-seat -- /usr/share/dinit.d/ssm/niri/reserve-xdisplay stop
-restart = false
-start-timeout = 10
-stop-timeout = 5

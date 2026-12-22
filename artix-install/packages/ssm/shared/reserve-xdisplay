@@ -1,33 +1,10 @@
 #!/usr/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
-set -euo pipefail
-export LC_ALL=C
-fail() { printf 'xdisplay: %s\n' "$*" >&2; exit 1; }
-: "${XDG_RUNTIME_DIR:?missing session runtime}"
-ctl=(/usr/bin/dinitctl --user)
-case ${2-} in
-    '') plasma=false ;;
-    plasma) plasma=true ;;
-    *) fail 'unknown reservation profile' ;;
-esac
-[[ $# -le 2 ]] || fail 'too many arguments'
-# Plasma gives its Xwayland setup listener a paired display. Keep the pair
-# deterministic across KWin restarts without publishing another variable.
-setup_number() { printf '%s' "$(($1 + 100))"; }
-# Dinit directly launches without-seat, which execs this script. Do not
-# derive the lock PID from a PID file, current user, or another session.
-supervisor=$PPID
-[[ /proc/$supervisor/exe -ef /usr/bin/dinit ]] || fail 'expected a Dinit parent'
-identity=$(<"/proc/$supervisor/stat")
-printf -v line '%10d' "$supervisor"
-lock_path() { printf '/tmp/.X%s-lock' "$1"; }
-
-available() {
-    local socket=/tmp/.X11-unix/X$1 rc
+# Sourced by run and the session exit hook. Never sweep stale locks.
+xlock_available() {
+    local n=$1 socket=/tmp/.X11-unix/X$1 rc
     [[ ! -e $socket && ! -L $socket ]] || return 1
-    # Linux has a separate abstract namespace; an advisory scan is enough
-    # here because the compositor itself must bind both listeners exclusively.
-    if grep -Eq "[[:space:]]@/tmp/\\.X11-unix/X$1$" /proc/net/unix; then
+    if grep -Eq "[[:space:]]@/tmp/\\.X11-unix/X$n$" /proc/net/unix; then
         return 1
     else
         rc=$?
@@ -35,89 +12,72 @@ available() {
     fi
 }
 
-case ${1-} in
-    start)
-        [[ ! -v DISPLAY && ! -v XWAYLAND_DISPLAY ]] || fail 'display variables already set'
-        temp=$(mktemp -- /tmp/.sglogin-xlock.XXXXXXXX)
-        owned= setup_owned=
-        rollback() {
-            local lock
-            for lock in "$owned" "$setup_owned"; do
-                [[ -n $lock && ! -L $lock && $lock -ef $temp ]] && rm -f -- "$lock"
-            done
-            rm -f -- "$temp"
-        }
-        trap rollback EXIT
-        printf '%s\n' "$line" > "$temp"
-        chmod 0444 -- "$temp"
-        for ((n=99; n<=120; n++)); do
-            available "$n" || continue
-            lock=$(lock_path "$n")
-            if ! ln -T -- "$temp" "$lock" 2>/dev/null; then
-                continue
-            fi
-            owned=$lock
-            if "$plasma"; then
-                init=$(setup_number "$n")
-                setup_lock=$(lock_path "$init")
-                if ! available "$init" || ! ln -T -- "$temp" "$setup_lock" 2>/dev/null; then
-                    rm -- "$owned"
-                    owned=
-                    continue
-                fi
-                setup_owned=$setup_lock
-            fi
-            if ! available "$n" || { "$plasma" && ! available "$init"; }; then
-                rm -- "$owned"
-                [[ -z $setup_owned ]] || rm -- "$setup_owned"
-                owned= setup_owned=
-                continue
-            fi
-            # A failed controller update must not leave a reservation published.
-            if ! "${ctl[@]}" setenv "DISPLAY=:$n" "XWAYLAND_DISPLAY=:$n"; then
-                "${ctl[@]}" unsetenv DISPLAY XWAYLAND_DISPLAY || :
-                fail 'cannot publish the display to this Dinit'
-            fi
-            owned= setup_owned=
-            exit 0
+xlock_remove() {
+    local n=$1 lock=/tmp/.X$1-lock line
+    printf -v line '%10d' "$SGLOGIN_XLOCK_PID"
+    [[ -f $lock && ! -L $lock && $(<"$lock") == "$line" &&
+       $(stat -c '%d:%i:%u:%a:%s' -- "$lock") == "$SGLOGIN_XLOCK_TOKEN" ]] || return 1
+    rm -- "$lock"
+}
+
+xlock_release() {
+    local desktop=$1 n=${SGLOGIN_XLOCK_DISPLAY-} rc=0 attempt
+    [[ $n =~ ^(99|10[0-9]|11[0-9]|120)$ && ${SGLOGIN_XLOCK_PID-} =~ ^[1-9][0-9]*$ &&
+       ${SGLOGIN_XLOCK_TOKEN-} =~ ^[0-9]+:[0-9]+:$EUID:444:11$ ]] || fail 'invalid X11 reservation identity'
+    if [[ $desktop == niri && ${2-} != rollback ]]; then
+        # Satellite may still have a descendant with a listener. Keep the
+        # reservation instead of lending that display to another login.
+        for ((attempt=0; attempt<20; ++attempt)); do
+            xlock_available "$n" && break
+            sleep 0.1
         done
-        fail 'no free reservation in :99 through :120'
-        ;;
-    stop)
-        [[ ${DISPLAY-} =~ ^:(99|10[0-9]|11[0-9]|120)$ && ${XWAYLAND_DISPLAY-} == "$DISPLAY" ]] \
-            || fail 'no reservation in the Dinit environment'
-        n=${DISPLAY#:}
-        lock=$(lock_path "$n")
-        [[ -f $lock && ! -L $lock ]] || fail 'lock is missing or not a regular file'
-        # /proc/PID/stat includes fields that change over time. Compare the
-        # kernel start time (field 22), not the full record.
-        read -ra earlier <<< "${identity##*) }"
-        now=$(<"/proc/$supervisor/stat")
-        read -ra later <<< "${now##*) }"
-        [[ ${earlier[19]} == "${later[19]}" ]] || fail 'Dinit identity changed'
-        token=$(stat -c '%d:%i:%u:%a:%s' -- "$lock")
-        [[ $token == *":$EUID:444:11" && $(<"$lock") == "$line" ]] || fail 'lock does not belong to this Dinit'
-        if "$plasma"; then
-            setup_lock=$(lock_path "$(setup_number "$n")")
-            [[ ! -L $setup_lock && -f $setup_lock && $setup_lock -ef $lock ]] \
-                || fail 'setup lock does not belong to this reservation'
-        else
-            # Preserve Niri's existing listener teardown gate.
-            for ((attempt=0; attempt<25; attempt++)); do
-                available "$n" && break
-                sleep 0.1
-            done
-            available "$n" || fail "retaining $lock: an X11 listener still exists"
+        xlock_available "$n" || fail "retaining /tmp/.X$n-lock: an X11 listener still exists"
+    elif [[ $desktop == plasma ]]; then
+        xlock_remove "$((n + 100))" || { printf 'xdisplay: setup lock changed or could not be removed\n' >&2; rc=1; }
+    fi
+    xlock_remove "$n" || { printf 'xdisplay: public lock changed or could not be removed\n' >&2; rc=1; }
+    return "$rc"
+}
+
+xlock_reserve() (
+    local LC_ALL=C desktop=$1 n init temp lock owned= paired= token
+    temp=$(mktemp -- /tmp/.sglogin-xlock.XXXXXXXX)
+    remove_temporary_link() {
+        [[ -n $1 && ! -L $1 && $1 -ef $temp ]] || return 0
+        rm -- "$1"
+    }
+    rollback() {
+        remove_temporary_link "$owned"
+        remove_temporary_link "$paired"
+        rm -f -- "$temp"
+    }
+    trap rollback EXIT
+    printf '%10d\n' "$$" > "$temp"
+    chmod 0444 -- "$temp"
+    token=$(stat -c '%d:%i:%u:%a:%s' -- "$temp")
+    for ((n=99; n<=120; ++n)); do
+        xlock_available "$n" || continue
+        lock=/tmp/.X$n-lock
+        ln -T -- "$temp" "$lock" 2>/dev/null || continue
+        owned=$lock
+        if [[ $desktop == plasma ]]; then
+            init=$((n + 100))
+            if ! xlock_available "$init" || ! ln -T -- "$temp" "/tmp/.X$init-lock" 2>/dev/null; then
+                remove_temporary_link "$owned"
+                owned=
+                continue
+            fi
+            paired=/tmp/.X$init-lock
         fi
-        [[ ! -L $lock && $(stat -c '%d:%i:%u:%a:%s' -- "$lock") == "$token" ]] \
-            || fail 'lock changed while stopping'
-        if "$plasma"; then
-            [[ ! -L $setup_lock && $(stat -c '%d:%i:%u:%a:%s' -- "$setup_lock") == "$token" ]] \
-                || fail 'setup lock changed while stopping'
-            rm -- "$setup_lock"
+        if ! xlock_available "$n" || { [[ $desktop == plasma ]] && ! xlock_available "$init"; }; then
+            remove_temporary_link "$owned"
+            remove_temporary_link "$paired"
+            owned= paired=
+            continue
         fi
-        rm -- "$lock"
-        "${ctl[@]}" unsetenv DISPLAY XWAYLAND_DISPLAY
-        ;;
-    *) fail 'expected start or stop' ;;
-esac
+        printf '%s %s\n' "$n" "$token"
+        owned= paired=
+        exit 0
+    done
+    fail 'no free X11 reservation in :99 through :120; inspect stale locks and listeners before removing any lock'
+)

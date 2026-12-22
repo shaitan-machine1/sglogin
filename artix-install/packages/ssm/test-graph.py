@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run packaged graphs on stock Dinit, private /tmp and bus, with fixture desktops.
+"""Run packaged graphs on session-capable Dinit, private /tmp and bus, with fixture desktops.
 
 Invocation: unshare --user --map-root-user --mount --net --propagation private \
     python3 test-graph.py STAGED_PACKAGE_ROOT DINIT_BIN_DIR WITHOUT_SEAT
@@ -30,7 +30,11 @@ def actor(role):
     from dbus.mainloop.glib import DBusGMainLoop
     from gi.repository import GLib
 
-    root = Path(os.environ['XDG_RUNTIME_DIR'])
+    root = Path(os.environ['SESSION_RUNTIME_DIR'])
+    assert os.environ['XDG_RUNTIME_DIR'] != str(root)
+    assert os.environ['PIPEWIRE_RUNTIME_DIR'] == str(root)
+    assert os.environ['PULSE_RUNTIME_PATH'] == str(root / 'pulse')
+    assert 'PULSE_SERVER' not in os.environ and 'PIPEWIRE_REMOTE' not in os.environ
     assert 'SEAT_CONTEXTD_AUTHORITY_FD' not in os.environ
     cookie = os.environ.get('FIXTURE_AUTHORITY_ID')
     if cookie:
@@ -45,16 +49,17 @@ def actor(role):
     if role == 'activation':
         assert 'NOTIFY_FD' not in os.environ, 'bus readiness marker leaked to activation'
         values = {k: os.environ.get(k) for k in ['DISPLAY', 'XWAYLAND_DISPLAY', 'WAYLAND_DISPLAY',
-                                                'XAUTHORITY', 'DBUS_SESSION_BUS_ADDRESS']}
+                                                'XAUTHORITY', 'DBUS_SESSION_BUS_ADDRESS', 'SESSION_RUNTIME_DIR',
+                                                'XDG_RUNTIME_DIR', 'PIPEWIRE_RUNTIME_DIR', 'PULSE_RUNTIME_PATH']}
         (root / 'activation.json').write_text(json.dumps(values))
     if role in ('niri', 'kwin'):
         args = sys.argv[3:]
         if role == 'niri':
-            flags = ['--session', '--no-environment-import', '--wayland-socket', '--ipc-socket', '--x11-display', '--end-session']
+            flags = ['--session', '--no-environment-import', '--wayland-socket', '--ipc-socket', '--x11-display']
             assert all(flag in args for flag in flags), args
             assert 'XAUTHORITY' not in os.environ and 'NIRI_END_SESSION' not in os.environ
             assert os.environ['DISPLAY'] in args and os.environ['WAYLAND_DISPLAY'] in args, args
-            assert args[args.index('--end-session') + 1] == str(root / 'end-session')
+            assert '--end-session' not in args
         else:
             flags = ['--libseat', '--drm', '--socket', '--xwayland', '--xwayland-display', '--xwayland-xauthority']
             assert all(flag in args for flag in flags), args
@@ -107,7 +112,7 @@ def verify_x_handoff(root, args):
     display = int(option('--xwayland-display')[1:])
     setup = int(option('--xwayland-init-display')[1:])
     assert setup == display + 100
-    assert option('--socket') == 'wayland-1'
+    assert option('--socket') == str(root / 'wayland')
     fds = [int(args[i + 1]) for i, arg in enumerate(args) if arg == '--xwayland-fd']
     fds.append(int(option('--xwayland-initfd')))
     names = []
@@ -153,20 +158,17 @@ def wait_for(test, label, timeout=12):
 
 
 class Session:
-    def __init__(self, root, env, desktop, sid, *, failure=False, gate=False, reject=False, hold=False):
-        session_id = f'{sid:032x}'
+    def __init__(self, root, env, desktop, sid, *, failure=False, gate=False, hold=False):
         # Neither entry assumes Neosession's runtime basename convention.
-        self.root = root / f'login.{sid}'
+        self.root = (root / 'login-alias' if (root / 'login-alias').is_symlink() else root) / f'login.{sid}'
         self.root.mkdir(mode=0o700)
         if failure:
             (self.root / 'fail-compositor').touch()
         if gate:
             (self.root / 'gate-readiness').touch()
-        if reject:
-            (self.root / 'reject-setenv').touch()
         if hold:
             (self.root / 'hold-x11').touch()
-        self.env = env | {'XDG_RUNTIME_DIR': str(self.root), 'XDG_SESSION_ID': session_id}
+        self.env = env | {'SESSION_RUNTIME_DIR': str(self.root)}
         self.socket = self.root / 'dinitctl'
         self.log = self.root / 'dinit.log'
         with socket.socketpair()[0] as authority, self.log.open('w') as output:
@@ -177,7 +179,7 @@ class Session:
                                  pass_fds=(authority.fileno(),))
 
     def ctl(self, *command, check=True):
-        return sp.run(['dinitctl', '--user', '--socket-path', self.socket, *command],
+        return sp.run(['dinitctl', '--session', *command],
                       env=self.env, capture_output=True, text=True, timeout=12, check=check)
 
     def alive(self):
@@ -213,6 +215,7 @@ class Session:
 
 def stage(source, root, dinit, without):
     shutil.copytree(source / 'usr/share/dinit.d/ssm', root / 'ssm')
+    shutil.copytree(source / 'usr/share/dinit/session', root / 'hooks')
     fake = root / 'executables'
     fake.mkdir()
     actor_cmd = f'{sys.executable} {Path(__file__).resolve()} --actor'
@@ -233,31 +236,23 @@ exec {without} -- "$@"
 ''')
     path.chmod(0o755)
     (fake / 'dinit').symlink_to(dinit / 'dinit')
-    ctl = fake / 'dinitctl'
-    ctl.write_text(f'''#!/bin/sh
-if [ -f "$XDG_RUNTIME_DIR/reject-setenv" ]; then
-    for arg do
-        [ "$arg" != setenv ] || exit 42
-    done
-fi
-exec {dinit / 'dinitctl'} "$@"
-''')
-    ctl.chmod(0o755)
+    (fake / 'dinitctl').symlink_to(dinit / 'dinitctl')
     probe = fake / 'check-home'
     probe.write_text('''#!/usr/bin/bash
 set -eu
 [[ . -ef $HOME ]] || { printf '%s started in %s, not %s\\n' "$1" "$PWD" "$HOME" >&2; exit 78; }
-: > "$XDG_RUNTIME_DIR/$1"
+: > "$SESSION_RUNTIME_DIR/$1"
 shift
 exec "$@"
 ''')
     probe.chmod(0o755)
-    for file in (root / 'ssm').rglob('*'):
+    for file in [*(root / 'ssm').rglob('*'), *(root / 'hooks').rglob('*')]:
         if file.is_file():
             text = file.read_text().replace('/usr/share/dinit.d/ssm', str(root / 'ssm'))
             # Probe the entry cwd before the command can change it. Include
             # scripted stop commands and optional services, but not Plasma.
-            relative = file.relative_to(root / 'ssm')
+            text = text.replace('/usr/share/dinit/session', str(root / 'hooks'))
+            relative = file.relative_to(root / ('ssm' if file.is_relative_to(root / 'ssm') else 'hooks'))
             if relative.parts[0] == 'niri' or len(relative.parts) == 1:
                 text = re.sub(r'^(command|stop-command) = ',
                               lambda match: f'{match[0]}{probe} cwd-{file.name}-{match[1]} ',
@@ -283,18 +278,35 @@ def verify_activation(session, lock, *, xauthority=None):
     display = ':' + lock.name[2:-5]
     assert values['DBUS_SESSION_BUS_ADDRESS'].split(',guid=')[0] == address, values
     assert {k: v for k, v in values.items() if k != 'DBUS_SESSION_BUS_ADDRESS'} == {
-        'DISPLAY': display, 'XWAYLAND_DISPLAY': display, 'WAYLAND_DISPLAY': 'wayland-1',
-        'XAUTHORITY': xauthority}, values
+        'DISPLAY': display, 'XWAYLAND_DISPLAY': display, 'WAYLAND_DISPLAY': str(session.root / 'wayland'),
+        'XAUTHORITY': xauthority, 'SESSION_RUNTIME_DIR': str(session.root),
+        'XDG_RUNTIME_DIR': session.env['XDG_RUNTIME_DIR'],
+        'PIPEWIRE_RUNTIME_DIR': str(session.root), 'PULSE_RUNTIME_PATH': str(session.root / 'pulse')}, values
 
 
 def check_graphs(root, dinit, source, without):
     stage(source, root, dinit, without)
     (root / 'home').mkdir(mode=0o700)
-    env = os.environ | {'PATH': f'{dinit}:{os.environ["PATH"]}', 'XDG_CONFIG_HOME': str(root / 'config'),
+    (root / 'logins').mkdir(mode=0o700)
+    (root / 'login-alias').symlink_to(root / 'logins', target_is_directory=True)
+    shared = root / 'shared'
+    shared.mkdir(mode=0o700)
+    (shared / 'user-service').write_text('type = internal\n')
+    env = os.environ | {'XDG_RUNTIME_DIR': str(shared), 'PULSE_SERVER': 'stale',
+                        'PIPEWIRE_REMOTE': 'stale', 'PATH': f'{dinit}:{os.environ["PATH"]}', 'XDG_CONFIG_HOME': str(root / 'config'),
                         'XDG_DATA_DIRS': str(root / 'data'), 'HOME': str(root / 'home'),
                         'DBUS_SYSTEM_BUS_ADDRESS': f'unix:path={root}/nonexistent-system-bus',
                         'DISPLAY': ':8', 'XAUTHORITY': str(root / 'stale-xauthority'),
                         'DINIT_SOCKET_PATH': '/no/dinit'}
+    env.pop('XDG_SESSION_ID', None)
+    user_env = env.copy()
+    user_env.pop('DINIT_SOCKET_PATH')
+    manager = sp.Popen([dinit / 'dinit', '--user', '--services-dir', shared, 'user-service'], env=user_env)
+
+    def user_status():
+        return sp.run([dinit / 'dinitctl', '--user', 'is-started', 'user-service'], env=user_env,
+                      capture_output=True, timeout=5).returncode == 0
+
     sessions = []
 
     def start(desktop, *, overrides=None, **kw):
@@ -310,6 +322,7 @@ def check_graphs(root, dinit, source, without):
     for endpoint in unrelated:
         endpoint.listen()
     try:
+        wait_for(user_status, 'per-user manager')
         a = start('niri', gate=True)
         wait_for(lambda: (a.root / 'compositor-starts').exists(), 'initial compositor exec')
         assert not a.ready(), a.log.read_text()
@@ -320,7 +333,7 @@ def check_graphs(root, dinit, source, without):
         verify_activation(a, lock_a)
         a.ctl('enable', 'pipewire-session')
         a.ctl('enable', 'noctalia', check=False)
-        for service in ('niri', 'private-bus', 'xdisplay', 'noctalia',
+        for service in ('niri', 'private-bus', 'noctalia',
                         'pipewire', 'pipewire-pulse', 'wireplumber'):
             marker = a.root / f'cwd-{service}-command'
             wait_for(marker.exists, f'{service} starting in HOME')
@@ -332,26 +345,33 @@ def check_graphs(root, dinit, source, without):
         verify_activation(b, lock_b)
         wait_for(lambda: b.ctl('is-started', 'wireplumber', check=False).returncode == 0,
                  'persisted optional audio selection')
+        c = start('niri', failure=True)
+        c.proc.wait(timeout=12)
+        assert '[FAILED] niri' in c.log.read_text(), c.log.read_text()
+        assert a.ready() and b.ready() and user_status()
+        assert set(Path('/tmp').glob('.X*-lock')) == {foreign_lock, lock_a, lock_b}
         a.end()
-        assert (a.root / 'cwd-xdisplay-stop-command').is_file(), a.log.read_text()
+        assert user_status() and not a.socket.exists()
         assert not lock_a.exists() and lock_b.exists() and b.ready()
         b.ctl('disable', 'pipewire-session')
         b.ctl('enable', 'pipewire-session')
         b.ctl('stop', '--force', '--no-wait', 'niri')
         b.proc.wait(timeout=12)
         assert not lock_b.exists(), b.log.read_text()
-        c = start('niri', failure=True)
-        c.proc.wait(timeout=12)
-        assert '[FAILED] niri' in c.log.read_text(), c.log.read_text()
         assert list(Path('/tmp').glob('.X*-lock')) == [foreign_lock]
 
-        # Force the reservation's controller write to fail after linking its
-        # lock. The real xdisplay script must roll back just its own lock.
-        failed_reservation = start('plasma', reject=True)
-        failed_reservation.proc.wait(timeout=12)
-        assert '[FAILED] xdisplay' in failed_reservation.log.read_text(), failed_reservation.log.read_text()
-        assert list(Path('/tmp').glob('.X*-lock')) == [foreign_lock]
-        assert not list(Path('/tmp').glob('.sglogin-xlock.*'))
+        # Force exec itself to fail after reservation, not a Dinit startup exit.
+        run_session = root / 'ssm/plasma/run-session'
+        original = run_session.read_text()
+        run_session.write_text(original.replace(str(root / 'executables/dinit'), str(root / 'not-installed')))
+        try:
+            failed_reservation = start('plasma')
+            assert failed_reservation.proc.wait(timeout=12) == 127, failed_reservation.log.read_text()
+            assert not failed_reservation.socket.exists()
+            assert list(Path('/tmp').glob('.X*-lock')) == [foreign_lock]
+            assert not list(Path('/tmp').glob('.sglogin-xlock.*'))
+        finally:
+            run_session.write_text(original)
 
         user = Path(env['XDG_CONFIG_HOME']) / 'dinit.d/ssm/niri'
         (user / 'niri').write_text('type = internal\n')
@@ -384,10 +404,42 @@ def check_graphs(root, dinit, source, without):
         p.ctl('signal', 'KILL', 'ksmserver')
         wait_for(lambda: len(ksm_starts.read_text().splitlines()) > count and p.ready(), 'KSMServer crash recovery')
         p.end()
+        offline_dirs = (root / 'ssm/plasma', root / 'ssm/plasma/boot.d', root / 'ssm', user.parent / 'plasma')
+        offline = [dinit / 'dinitctl', '--user', '--offline']
+        for directory in offline_dirs:
+            offline.extend(['--services-dir', directory])
+        sp.run([*offline, 'enable', 'pipewire-session'], env=env, check=True, timeout=7)
+        assert (user.parent / 'plasma/boot.d/pipewire-session').is_symlink()
+        assert (user / 'boot.d/pipewire-session').is_symlink() and user_status()
+        sp.run([*offline, 'disable', 'pipewire-session'], env=env, check=True, timeout=7)
+        assert not (user.parent / 'plasma/boot.d/pipewire-session').is_symlink()
+        assert (user / 'boot.d/pipewire-session').is_symlink() and user_status()
         assert not lock_p.exists(), p.log.read_text()
         num = int(lock_p.name[2:-5])
         assert not Path(f'/tmp/.X{num + 100}-lock').exists()
         assert Path(f'/tmp/.X11-unix/X{num}').is_socket(), 'Plasma xdisplay removed a compositor socket'
+
+        # A SIGKILL cannot run the hook. Stop the fixture service children first
+        # so no orphan survives the disposable fixture; freeze the manager while
+        # killing its graph and prove it never gets a chance to run the hook.
+        survivor = start('niri')
+        victim = start('niri')
+        wait_for(survivor.ready, 'surviving login')
+        wait_for(victim.ready, 'login before Dinit kill')
+        abandoned = victim.display()
+        child_pids = Path(f'/proc/{victim.proc.pid}/task/{victim.proc.pid}/children')
+        victim.proc.send_signal(signal.SIGSTOP)
+        try:
+            for child in child_pids.read_text().split():
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(int(child), signal.SIGKILL)
+        finally:
+            victim.proc.kill()
+            victim.proc.wait(timeout=12)
+        assert abandoned.exists() and victim.socket.is_socket()
+        assert survivor.ready() and user_status()
+        abandoned.unlink()  # fixture owns the isolated leftover
+        survivor.end()
 
         collision = start('plasma', hold=True)
         wait_for(collision.ready, 'ready before abstract collision')
@@ -436,6 +488,8 @@ def check_graphs(root, dinit, source, without):
             session.cleanup()
         for endpoint in unrelated:
             endpoint.close()
+        manager.terminate()
+        manager.wait(timeout=10)
 
 
 def main():
@@ -444,7 +498,9 @@ def main():
     # Refuse to obscure host /tmp without a distinct mount+network namespace.
     # The documented unshare invocation supplies this; the PID 1 namespace's
     # descriptors are intentionally not touched (and may be unreadable).
-    assert os.readlink('/proc/self/ns/user') != 'user:[4026531837]', 'unshare the user namespace first'
+    uid_map = Path('/proc/self/uid_map').read_text().split()
+    assert os.getuid() == 0 and len(uid_map) == 3 and uid_map[0] == '0' and int(uid_map[1]) > 0 and uid_map[2] == '1'
+    assert {name for _, name in socket.if_nameindex()} == {'lo'}, 'unshare the network namespace first'
     sp.run(['mount', '-t', 'tmpfs', '-o', 'mode=1777', 'tmpfs', '/tmp'], check=True)
     try:
         Path('/tmp/.X11-unix').mkdir(mode=0o1777)

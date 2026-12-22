@@ -4,19 +4,17 @@ set -euo pipefail
 export LC_ALL=C
 
 fail() { printf '%s\n' "$*" >&2; exit 1; }
-usage() { fail "Usage: $0 {status|enable {sessiond|neosession}|disable}"; }
+usage() { fail "Usage: $0 {status|enable|update|disable}"; }
 action=${1-}
-profile=${2-}
 case $action in
-    status|disable) [[ $# == 1 ]] || usage ;;
-    enable) [[ $# == 2 && ( $profile == sessiond || $profile == neosession ) ]] || usage ;;
+    status|enable|update|disable) [[ $# == 1 ]] || usage ;;
     *) usage ;;
 esac
 
 pam_file=/etc/pam.d/system-login
 pam_dir=${pam_file%/*}
 begin='# BEGIN sglogin'
-include="session include $profile-session"
+include='session include sessiond-session'
 end='# END sglogin'
 
 if [[ $action != status ]]; then
@@ -71,18 +69,32 @@ case $state in
 esac
 
 case $action:$state in
-    status:*) printf '%s%s\n' "$state" "${current:+ $current}"; exit 0 ;;
+    status:*) printf '%s\n' "$state"; exit 0 ;;
     disable:disabled) printf '%s is already disabled.\n' "$pam_file"; exit 0 ;;
-    enable:misplaced) fail 'The managed block is not before a unique session pam_env entry. Disable it and review the file before enabling.' ;;
-    enable:enabled|enable:disabled)
-        (( anchor > 0 )) || fail "Expected exactly one session pam_env entry in $pam_file."
-        [[ -f $pam_dir/$profile-session && ! -L $pam_dir/$profile-session && -r $pam_dir/$profile-session ]] \
-            || fail "Install the $profile PAM include before enabling it."
-        if [[ $current == "$profile" ]]; then
-            printf '%s already uses %s.\n' "$pam_file" "$profile"
+    enable:misplaced|update:misplaced) fail 'The managed block is not before a unique session pam_env entry; review it manually.' ;;
+    update:disabled) fail 'No managed block; use pam.sh enable.' ;;
+    enable:enabled|update:enabled)
+        if [[ $current == sessiond ]]; then
+            printf '%s already includes sessiond-session.\n' "$pam_file"
             exit 0
-        fi ;;
+        fi
+        [[ $action == update ]] || fail 'Use pam.sh update to change the existing managed entry.' ;;
+    enable:disabled)
+        (( anchor > 0 )) || fail "Expected exactly one session pam_env entry in $pam_file." ;;
 esac
+
+if [[ $action == enable || $action == update ]]; then
+    [[ -f $pam_dir/sessiond-session && ! -L $pam_dir/sessiond-session && -r $pam_dir/sessiond-session ]] \
+        || fail 'Install the sessiond-session PAM include first.'
+fi
+if [[ $action == update ]]; then
+    printf 'Current:  session include %s-session\nProposed: %s\n' "$current" "$include"
+    printf 'Replace the managed entry in %s? [y/N] ' "$pam_file"
+    if ! read -r reply || [[ $reply != y && $reply != Y && $reply != yes && $reply != YES ]]; then
+        printf 'No changes made.\n'
+        exit 0
+    fi
+fi
 
 # Preserve all other PAM lines and metadata. Refuse a file without a final LF
 # rather than silently rewriting its format when rendering the managed block.
@@ -93,7 +105,8 @@ cp --preserve=all -- "$pam_file" "$stage/system-login"
 awk -v action="$action" -v first="$first" -v last="$last" -v anchor="$anchor" \
     -v begin="$begin" -v include_line="$include" -v end="$end" '
     action == "enable" && NR == anchor { print begin; print include_line; print end }
-    first && NR >= first && NR <= last { next }
+    action == "update" && NR == first+1 { print include_line; next }
+    action == "disable" && first && NR >= first && NR <= last { next }
     { print }
 ' "$pam_file" > "$stage/system-login"
 [[ $(stat -c '%d:%i:%s:%y:%z' -- "$pam_file") == "$identity" ]] || fail "$pam_file changed during the edit; retry."

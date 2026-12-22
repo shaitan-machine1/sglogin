@@ -80,11 +80,11 @@ def unlink_created(path, created):
 
 def launch():
     env = os.environ.copy()
-    runtime = Path(env['XDG_RUNTIME_DIR'])
+    runtime = Path(env['SESSION_RUNTIME_DIR'])
     wayland = env.pop('WAYLAND_DISPLAY')
     display = env.pop('DISPLAY')
     authority = Path(env.pop('XAUTHORITY'))
-    if (not runtime.is_absolute() or not re.fullmatch(r'[A-Za-z0-9_-][A-Za-z0-9_.-]*', wayland) or
+    if (not runtime.is_absolute() or wayland != str(runtime / 'wayland') or
             not re.fullmatch(r':(99|10[0-9]|11[0-9]|120)', display) or
             env.pop('XWAYLAND_DISPLAY') != display or authority != runtime / 'Xauthority'):
         raise ValueError('invalid compositor endpoint configuration')
@@ -96,7 +96,7 @@ def launch():
     if not os.path.samestat(read_reservation(number), read_reservation(setup)):
         raise ValueError('Xwayland setup lock does not match the public lock')
 
-    prepare_wayland(runtime, wayland)
+    prepare_wayland(runtime, 'wayland')
     remove_owned(authority, stat.S_ISREG)
     public_path = X11 / f'X{number}'
     remove_owned(public_path, stat.S_ISSOCK)

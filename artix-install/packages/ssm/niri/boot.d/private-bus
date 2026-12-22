@@ -2,7 +2,6 @@ type = process
 working-dir = $HOME
 command = /usr/bin/without-seat -- /usr/share/dinit.d/ssm/niri/launch-bus
 ready-notification = pipevar:NOTIFY_FD
-depends-on = xdisplay
 restart = false
 start-timeout = 10
 stop-timeout = 5
