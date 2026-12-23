@@ -1,4 +1,4 @@
-# Session-runtime-capable Noctalia for Artix
+# Noctalia for Artix with absolute Wayland socket support
 
 This recipe adapts the stable Artix [`noctalia` 5.6.0-1 recipe][artix], based
 on upstream `v5.6.0` (`a5444b9a2c2bc7c1aed5c59298a268e45de14055`) with no
@@ -8,13 +8,14 @@ the fork's `main` and its archive checksum are pinned in `PKGBUILD`. The
 optional Dinit service requires the `noctalia-session-runtime=1` capability
 provided by this build; installing either package does not enable the service.
 
-When `SESSION_RUNTIME_DIR` is set, the shell and its clients use
-`noctalia.sock` and `noctalia-dmenu.sock` there. The shell's `noctalia.lock`
-is scoped to the same directory. The directory must exist and be absolute
-and owned by the caller; an invalid value is not a fallback. When the
-variable is unset, the usual per-display paths and ordinary startup apply.
-Neither `noctalia msg` nor `noctalia dmenu` needs a new option. A caller
-outside the login must explicitly supply the desired login directory.
+The shell and its clients derive the endpoints from `WAYLAND_DISPLAY`. An
+absolute path is used directly; a display name is resolved under
+`XDG_RUNTIME_DIR`. When unset, the display name defaults to `wayland-0`.
+For example, a Wayland socket named `wayland` gives `noctalia-wayland.sock`,
+`noctalia-dmenu-wayland.sock`, and `noctalia-wayland.lock` beside it.
+Neither `noctalia msg` nor `noctalia dmenu` needs a new option. To target a
+login from outside it, set `WAYLAND_DISPLAY` to its absolute Wayland socket
+path. Noctalia does not use `SESSION_RUNTIME_DIR` to select the endpoints.
 
 See the [desktop fixture instructions](../ssm/README.md#isolated-smoke-tests)
 for staged coverage of two same-user logins and ordinary startup.

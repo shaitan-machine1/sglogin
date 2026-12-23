@@ -4,7 +4,7 @@
 
 pkgname=noctalia
 pkgver=5.6.0
-pkgrel=1.1
+pkgrel=1.2
 pkgdesc='A sleek, customizable desktop shell crafted for Wayland'
 arch=('x86_64' 'aarch64')
 url='https://github.com/shaitan-machine1/noctalia'
@@ -59,9 +59,9 @@ makedepends=(
   'stb'
   'wayland-protocols'
 )
-_commit=7b659efb2240535f41e071c3421dec354f7c3f4f
+_commit=9d97e3ffba958b60688b08c4afdd13d6c8b56eee
 source=("${pkgname}-${_commit}.tar.gz::${url}/archive/${_commit}.tar.gz")
-sha256sums=('e18582d8fdf2ce822eff5fc245aa4c893e8a21515ec5d0c76ea500e3e80bf4fd')
+sha256sums=('f0accabd8aaefaf7d798913c4eafba7315f826cd901e3cb1f561357eb3e1a240')
 
 build() {
   CXXFLAGS+=" -Wno-unused-result"

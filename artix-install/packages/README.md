@@ -34,7 +34,7 @@ For installation, service commands, and rollback, see the [Artix installation gu
 | `dinit/system-services` | `sglogin-seat-group-dinit`, `sessiond-dinit`, `seat-contextd-dinit`, `seat-deviced-dinit`, `seat-powerd-dinit`, `logind-compat-dinit`, and optional `greetd-seat0-dinit` and `greetd-seat1-dinit` |
 | `dinit/user/service-manager` | `dinit-user-service-manager`; pair with stock Artix `dbus-dinit-user` and optional stock audio services |
 | `niri`, `kwin`, `plasma-workspace` | Pinned `niri-sglogin`, `kwin-sglogin`, and `plasma-workspace-sglogin` builds; ordinary launches and opt-in supervised modes |
-| `noctalia` | Stable Artix recipe pinned to the fork with login-local IPC; retains the ordinary `noctalia` package and CLI |
+| `noctalia` | Stable Artix recipe pinned to the fork with IPC beside the Wayland socket; retains the ordinary `noctalia` package and CLI |
 | `ssm` | `niri-ssm`, `plasma-ssm`, and separately selectable `noctalia-ssm-srv` and `pipewire-ssm-srv` |
 
 Build the three `multiseatd` outputs from the same recipe revision. The

@@ -181,9 +181,23 @@ def session_client_env(session):
     return env
 
 
+def start_dmenu(requests, exe, env):
+    child = requests.enter_context(sp.Popen([exe, 'dmenu', '--prompt', 'fixture'], env=env,
+                                           stdin=sp.PIPE, stdout=sp.PIPE, stderr=sp.PIPE))
+    requests.callback(child.terminate)
+    child.stdin.write(b'choice\n')
+    child.stdin.close()
+    child.stdin = None
+    return child
+
+
 def verify_session_endpoints(root, args, first, second):
     exe = args.noctalia / 'usr/bin/noctalia'
     envs = [session_client_env(session) for session in (first, second)]
+    # The first client must follow its absolute Wayland path, not the other
+    # login's runtime or a shared directory.
+    envs[0]['SESSION_RUNTIME_DIR'] = str(second.root)
+    envs[0].pop('XDG_RUNTIME_DIR')
 
     def msg(index, *command, check=True):
         return sp.run([exe, 'msg', *command], env=envs[index], capture_output=True, timeout=5, check=check)
@@ -191,26 +205,18 @@ def verify_session_endpoints(root, args, first, second):
     for index, session in enumerate((first, second)):
         fixture.wait_for(lambda: msg(index, 'log-level-status', check=False).returncode == 0,
                          'login-local command socket')
-        fixture.wait_for((session.root / 'noctalia-dmenu.sock').is_socket, 'login-local dmenu socket')
-        assert (session.root / 'noctalia.sock').is_socket()
-        assert (session.root / 'noctalia.lock').is_file()
-        duplicate = sp.run([exe], env=envs[index], capture_output=True, timeout=5)
+        fixture.wait_for((session.root / 'noctalia-dmenu-wayland.sock').is_socket, 'login-local dmenu socket')
+        assert (session.root / 'noctalia-wayland.sock').is_socket()
+        assert (session.root / 'noctalia-wayland.lock').is_file()
+        duplicate = sp.run([exe], env=session_client_env(session), capture_output=True, timeout=5)
         assert duplicate.returncode == 1 and b'already running' in duplicate.stderr, duplicate.stderr
-
-    def dmenu(child_env):
-        return sp.Popen([exe, 'dmenu', '--prompt', 'fixture'], env=child_env,
-                        stdin=sp.PIPE, stdout=sp.PIPE, stderr=sp.PIPE)
 
     with contextlib.ExitStack() as requests:
         children = []
         for index, session in enumerate((first, second)):
             shell_log = session.root / 'noctalia.log'
             initial = shell_log.read_text().count('get_layer_surface')
-            child = requests.enter_context(dmenu(envs[index]))
-            requests.callback(lambda proc=child: proc.terminate() if proc.poll() is None else None)
-            child.stdin.write(b'choice\n')
-            child.stdin.close()
-            child.stdin = None
+            child = start_dmenu(requests, exe, envs[index])
             fixture.wait_for(lambda: shell_log.read_text().count('get_layer_surface') > initial,
                              f'dmenu opened a launcher in login {index + 1}')
             children.append(child)
@@ -220,13 +226,13 @@ def verify_session_endpoints(root, args, first, second):
             assert child.returncode == 1 and not out and not err, (child.returncode, out, err)
             assert all(other.poll() is None for other in children[index + 1:]), 'closed another login’s dmenu'
 
-    for invalid in ('', 'relative', str(root / 'absent')):
-        bad = envs[0] | {'SESSION_RUNTIME_DIR': invalid, 'WAYLAND_DISPLAY': 'wayland-0'}
-        for command in ([], ['msg', 'log-level-status'], ['dmenu']):
-            result = sp.run([exe, *command], env=bad, capture_output=True, input=b'', timeout=5)
-            assert result.returncode == 1 and b'SESSION_RUNTIME_DIR' in result.stderr, result
+    for display, error in (('wayland', b'XDG_RUNTIME_DIR'), (str(root / ('x' * 108)), b'socket path too long')):
+        for command in (['msg', 'log-level-status'], ['dmenu']):
+            result = sp.run([exe, *command], env=envs[0] | {'WAYLAND_DISPLAY': display},
+                            capture_output=True, input=b'', timeout=5)
+            assert result.returncode == 1 and error in result.stderr, result
     assert not list((root / 'shared').glob('noctalia*'))
-    print('Both same-UID logins have isolated command, dmenu and flock endpoints; invalid paths do not fall back',
+    print('Both same-UID logins have isolated endpoints; absolute paths need only WAYLAND_DISPLAY for IPC lookup',
           flush=True)
 
 
@@ -355,7 +361,7 @@ def verify(root, args, session, children, env):
     # Wayland can leave a socket node even on orderly stop. Here there is no
     # PAM host; Sessiond owns deletion of the whole runtime in a real login.
     for endpoint in ('dinitctl', 'bus', 'niri.sock', 'wayland', 'pipewire-0', 'pulse/native',
-                     'noctalia.sock', 'noctalia-dmenu.sock'):
+                     'noctalia-wayland.sock', 'noctalia-dmenu-wayland.sock'):
         with socket.socket(socket.AF_UNIX) as client:
             client.settimeout(.5)
             assert client.connect_ex(str(runtime / endpoint)) in (errno.ENOENT, errno.ECONNREFUSED), endpoint
@@ -365,7 +371,7 @@ def verify(root, args, session, children, env):
         alive = sp.run([args.noctalia / 'usr/bin/noctalia', 'msg', 'log-level-status'],
                        env=session_client_env(second), capture_output=True, timeout=5, check=True)
         assert alive.stdout
-        assert (second.root / 'noctalia-dmenu.sock').is_socket()
+        assert (second.root / 'noctalia-dmenu-wayland.sock').is_socket()
         second_lock = second.display()
         sp.run([args.noctalia / 'usr/bin/noctalia', 'msg', 'session', 'logout'],
                env=session_client_env(second), capture_output=True, timeout=5, check=True)
@@ -376,22 +382,35 @@ def verify(root, args, session, children, env):
 def verify_ordinary_noctalia(args, runtime, env, ipc):
     exe = args.noctalia / 'usr/bin/noctalia'
     name, = [path.name for path in runtime.glob('wayland-*') if path.is_socket()]
-    shell_env = env | {'WAYLAND_DISPLAY': name, 'NIRI_SOCKET': str(ipc),
+    shell_env = env | {'WAYLAND_DISPLAY': name, 'NIRI_SOCKET': str(ipc), 'WAYLAND_DEBUG': 'client',
                        'DBUS_SESSION_BUS_ADDRESS': env['DBUS_SYSTEM_BUS_ADDRESS']}
     assert 'SESSION_RUNTIME_DIR' not in shell_env
-    with (runtime / 'noctalia.log').open('w') as log, sp.Popen(
-            [exe], env=shell_env, stdout=log, stderr=sp.STDOUT) as shell:
+    shell_log = runtime / 'noctalia.log'
+    with shell_log.open('w') as log, sp.Popen([exe], env=shell_env, stdout=log, stderr=sp.STDOUT) as shell:
         try:
             fixture.wait_for((runtime / f'noctalia-dmenu-{name}.sock').is_socket, 'ordinary dmenu socket')
             assert (runtime / f'noctalia-{name}.sock').is_socket()
             assert (runtime / f'noctalia-{name}.lock').is_file()
-            result = sp.run([exe, 'msg', 'log-level-status'], env=shell_env, capture_output=True, timeout=5, check=True)
-            assert result.stdout
+            absolute_env = shell_env | {'WAYLAND_DISPLAY': str(runtime / name)}
+            absolute_env.pop('XDG_RUNTIME_DIR')
+            for client_env in (shell_env, absolute_env):
+                result = sp.run([exe, 'msg', 'log-level-status'], env=client_env,
+                                capture_output=True, timeout=5, check=True)
+                assert result.stdout
+            initial = shell_log.read_text().count('get_layer_surface')
+            with contextlib.ExitStack() as requests:
+                child = start_dmenu(requests, exe, absolute_env)
+                fixture.wait_for(lambda: shell_log.read_text().count('get_layer_surface') > initial,
+                                 'absolute-path dmenu client opened a launcher on a named display')
+                sp.run([exe, 'msg', 'panel-close', 'launcher'], env=absolute_env, capture_output=True, timeout=5, check=True)
+                out, err = child.communicate(timeout=5)
+                # WAYLAND_DEBUG is for the shell; the client never opens Wayland.
+                assert child.returncode == 1 and not out and not err, (child.returncode, out, err)
         finally:
             if shell.poll() is None:
                 shell.terminate()
                 shell.wait(timeout=10)
-    print('Ordinary Noctalia retained per-display sockets, lock, and command syntax', flush=True)
+    print('Named display retained per-display paths and accepted absolute-path msg and dmenu clients', flush=True)
 
 
 def verify_ordinary_niri(root, args, parent_socket, env):

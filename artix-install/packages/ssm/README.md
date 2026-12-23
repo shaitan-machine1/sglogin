@@ -62,11 +62,13 @@ not mean the graph stopped. PAM owns final login runtime cleanup.
 Niri reports readiness after binding the local Wayland and IPC sockets and
 listening on the reserved X11 display. It uses on-demand Xwayland Satellite
 without an extra auth cookie. Niri does not auto-restart. The optional
-Noctalia service requires the [session-runtime-capable package](../noctalia/README.md).
-The shell, `noctalia msg`, and `noctalia dmenu` use sockets inside the login's
-`SESSION_RUNTIME_DIR`, and the single-instance lock is scoped to the login.
-Existing shortcuts and scripts need no flag changes. `noctalia msg session
-logout` asks Niri to quit and stops only that login's graph.
+Noctalia service requires the [package with absolute Wayland socket support](../noctalia/README.md).
+The shell, `noctalia msg`, and `noctalia dmenu` use sockets beside the Wayland
+socket selected by `WAYLAND_DISPLAY`. The single-instance lock is there as
+well. The launcher already points `WAYLAND_DISPLAY` into the login's
+`SESSION_RUNTIME_DIR`, so existing shortcuts and scripts need no flag
+changes. `noctalia msg session logout` asks Niri to quit and stops only that
+login's graph.
 
 Plasma launches `kwin_wayland --drm --libseat` and waits for its readiness
 notification and KSMServer's D-Bus responsiveness before starting the shell.
@@ -121,9 +123,11 @@ unshare --user --map-root-user --mount --net --propagation private \
   --noctalia "$work/noctalia-stage" --logs "$work/new-smoke-logs"
 ```
 
-The default test checks two same-UID logins and ordinary Noctalia startup.
-`--expect-stock-ipc-failure` can reproduce the stock Noctalia failure with
-absolute Wayland paths; it is not acceptance of the session-capable package.
+The default test checks two same-UID logins and verifies that a shell
+started with a named display accepts `msg` and dmenu clients using the
+equivalent absolute path. `--expect-stock-ipc-failure` can reproduce the
+stock Noctalia failure with absolute Wayland paths; it is not acceptance of
+the pinned package.
 `--routing-only` checks local audio round trips without playing a sample. Both tests omit PAM
 and actual seat/device access. `test-plasma-logout.py /path/to/plasma-shutdown`
 separately covers the staged shutdown executable with a simulated power peer.
