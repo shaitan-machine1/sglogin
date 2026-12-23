@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Smoke-test the packaged Niri graph with stock Noctalia and real local audio.
+"""Smoke-test packaged Niri logins with Noctalia and real local audio.
 
 Use a staged SSM package root and explicit paths to tooling/artifacts. Invoke
 in a disposable user, mount and network namespace; see README.md. The real
@@ -138,7 +138,7 @@ for arg do
         *) args+=("$arg") ;;
     esac
 done
-export WAYLAND_DISPLAY={parent_socket}
+export WAYLAND_DISPLAY=${{FIXTURE_PARENT_DISPLAY:-{parent_socket}}}
 exec {args.niri} --config {config / 'niri/config.kdl'} "${{args[@]}}" >> "$SESSION_RUNTIME_DIR/niri.log" 2>&1
 ''')
     runner.chmod(0o755)
@@ -170,17 +170,73 @@ exec {shlex.quote(str(args.noctalia / 'usr/bin/noctalia'))} >> "$SESSION_RUNTIME
     return parent_socket
 
 
-def verify(root, args, session):
+def session_client_env(session):
+    runtime = session.root
+    display = ':' + session.display().name[2:-5]
+    env = session.env | {'WAYLAND_DISPLAY': str(runtime / 'wayland'), 'DISPLAY': display,
+        'NIRI_SOCKET': str(runtime / 'niri.sock'), 'DBUS_SESSION_BUS_ADDRESS': f'unix:path={runtime}/bus',
+        'PIPEWIRE_RUNTIME_DIR': str(runtime), 'PULSE_RUNTIME_PATH': str(runtime / 'pulse')}
+    env.pop('SEAT_CONTEXTD_AUTHORITY_FD')
+    env.pop('XAUTHORITY')
+    return env
+
+
+def verify_session_endpoints(root, args, first, second):
+    exe = args.noctalia / 'usr/bin/noctalia'
+    envs = [session_client_env(session) for session in (first, second)]
+
+    def msg(index, *command, check=True):
+        return sp.run([exe, 'msg', *command], env=envs[index], capture_output=True, timeout=5, check=check)
+
+    for index, session in enumerate((first, second)):
+        fixture.wait_for(lambda: msg(index, 'log-level-status', check=False).returncode == 0,
+                         'login-local command socket')
+        fixture.wait_for((session.root / 'noctalia-dmenu.sock').is_socket, 'login-local dmenu socket')
+        assert (session.root / 'noctalia.sock').is_socket()
+        assert (session.root / 'noctalia.lock').is_file()
+        duplicate = sp.run([exe], env=envs[index], capture_output=True, timeout=5)
+        assert duplicate.returncode == 1 and b'already running' in duplicate.stderr, duplicate.stderr
+
+    def dmenu(child_env):
+        return sp.Popen([exe, 'dmenu', '--prompt', 'fixture'], env=child_env,
+                        stdin=sp.PIPE, stdout=sp.PIPE, stderr=sp.PIPE)
+
+    with contextlib.ExitStack() as requests:
+        children = []
+        for index, session in enumerate((first, second)):
+            shell_log = session.root / 'noctalia.log'
+            initial = shell_log.read_text().count('get_layer_surface')
+            child = requests.enter_context(dmenu(envs[index]))
+            requests.callback(lambda proc=child: proc.terminate() if proc.poll() is None else None)
+            child.stdin.write(b'choice\n')
+            child.stdin.close()
+            child.stdin = None
+            fixture.wait_for(lambda: shell_log.read_text().count('get_layer_surface') > initial,
+                             f'dmenu opened a launcher in login {index + 1}')
+            children.append(child)
+        for index, child in enumerate(children):
+            msg(index, 'panel-close', 'launcher')
+            out, err = child.communicate(timeout=5)
+            assert child.returncode == 1 and not out and not err, (child.returncode, out, err)
+            assert all(other.poll() is None for other in children[index + 1:]), 'closed another login’s dmenu'
+
+    for invalid in ('', 'relative', str(root / 'absent')):
+        bad = envs[0] | {'SESSION_RUNTIME_DIR': invalid, 'WAYLAND_DISPLAY': 'wayland-0'}
+        for command in ([], ['msg', 'log-level-status'], ['dmenu']):
+            result = sp.run([exe, *command], env=bad, capture_output=True, input=b'', timeout=5)
+            assert result.returncode == 1 and b'SESSION_RUNTIME_DIR' in result.stderr, result
+    assert not list((root / 'shared').glob('noctalia*'))
+    print('Both same-UID logins have isolated command, dmenu and flock endpoints; invalid paths do not fall back',
+          flush=True)
+
+
+def verify(root, args, session, children, env):
     fixture.wait_for(session.ready, 'real nested Niri readiness')
     assert (root / 'broker.log').read_text().splitlines() == [session.env['FIXTURE_AUTHORITY_ID']]
     runtime = session.root
     lock = session.display()
     display = ':' + lock.name[2:-5]
-    client_env = session.env | {'WAYLAND_DISPLAY': str(runtime / 'wayland'), 'DISPLAY': display,
-        'NIRI_SOCKET': str(runtime / 'niri.sock'), 'DBUS_SESSION_BUS_ADDRESS': f'unix:path={runtime}/bus',
-        'PIPEWIRE_RUNTIME_DIR': str(runtime), 'PULSE_RUNTIME_PATH': str(runtime / 'pulse')}
-    client_env.pop('SEAT_CONTEXTD_AUTHORITY_FD')
-    client_env.pop('XAUTHORITY')
+    client_env = session_client_env(session)
 
     def call(*command, check=True, timeout=7, **overrides):
         return sp.run(command, env=client_env | overrides, capture_output=True, timeout=timeout, check=check)
@@ -228,7 +284,7 @@ def verify(root, args, session):
     time.sleep(.9)
     after = snapshot(root / 'shell.png')
     assert len(before) == len(after) and sum(a != b for a, b in zip(before, after)) > 3000, 'no visible shell change'
-    print('Stock Noctalia rendered with no audio services', flush=True)
+    print('Noctalia rendered with no audio services', flush=True)
 
     session.ctl('enable', 'pipewire-session')
     fixture.wait_for(lambda: call('pw-cli', 'info', '0', check=False, timeout=3).returncode == 0, 'PipeWire round trip')
@@ -251,6 +307,17 @@ def verify(root, args, session):
     fixture.wait_for(lambda: 'connected to daemon' in shell_log.read_text(), 'Noctalia joining late audio')
     playback = '' if args.routing_only else ' and null-sink playback'
     print(f'PipeWire/Pulse round trips and Noctalia late audio connection{playback} passed', flush=True)
+
+    second = None
+    if not args.expect_stock_ipc_failure:
+        second_config = root / 'second-config'
+        shutil.copytree(root / 'config', second_config, ignore=shutil.ignore_patterns('dinit.d'))
+        second = fixture.Session(root, env | {'XDG_CONFIG_HOME': str(second_config),
+                                              'FIXTURE_PARENT_DISPLAY': str(root / 'weston/fixture-second')}, 'niri', 2)
+        children.callback(second.cleanup)
+        fixture.wait_for(second.ready, 'second same-UID Niri login')
+        second.ctl('enable', 'noctalia')
+        verify_session_endpoints(root, args, session, second)
 
     # A dangling helper must not fall back to native quit. Restore the real
     # helper and verify committed quit stops Dinit and the independent audio.
@@ -279,7 +346,7 @@ def verify(root, args, session):
             call(args.niri, 'msg', 'action', 'quit', '--skip-confirmation')
         else:
             msg('session', 'logout')
-        session.proc.wait(timeout=14)
+        assert session.proc.wait(timeout=14) == 0, session.log.read_text()
         for service, fd in processes.items():
             poll = select.poll()
             poll.register(fd, select.POLLIN)
@@ -287,11 +354,44 @@ def verify(root, args, session):
     assert not lock.exists() and not Path(f'/tmp/.X11-unix/X{display[1:]}').exists()
     # Wayland can leave a socket node even on orderly stop. Here there is no
     # PAM host; Sessiond owns deletion of the whole runtime in a real login.
-    for endpoint in ('dinitctl', 'bus', 'niri.sock', 'wayland', 'pipewire-0', 'pulse/native'):
+    for endpoint in ('dinitctl', 'bus', 'niri.sock', 'wayland', 'pipewire-0', 'pulse/native',
+                     'noctalia.sock', 'noctalia-dmenu.sock'):
         with socket.socket(socket.AF_UNIX) as client:
             client.settimeout(.5)
             assert client.connect_ex(str(runtime / endpoint)) in (errno.ENOENT, errno.ECONNREFUSED), endpoint
     print('Committed Niri logout stopped Dinit and audio and released X11', flush=True)
+    if second is not None:
+        assert second.ready()
+        alive = sp.run([args.noctalia / 'usr/bin/noctalia', 'msg', 'log-level-status'],
+                       env=session_client_env(second), capture_output=True, timeout=5, check=True)
+        assert alive.stdout
+        assert (second.root / 'noctalia-dmenu.sock').is_socket()
+        second_lock = second.display()
+        sp.run([args.noctalia / 'usr/bin/noctalia', 'msg', 'session', 'logout'],
+               env=session_client_env(second), capture_output=True, timeout=5, check=True)
+        assert second.proc.wait(timeout=14) == 0 and not second_lock.exists()
+        print('Each Noctalia logout drained only its own graph', flush=True)
+
+
+def verify_ordinary_noctalia(args, runtime, env, ipc):
+    exe = args.noctalia / 'usr/bin/noctalia'
+    name, = [path.name for path in runtime.glob('wayland-*') if path.is_socket()]
+    shell_env = env | {'WAYLAND_DISPLAY': name, 'NIRI_SOCKET': str(ipc),
+                       'DBUS_SESSION_BUS_ADDRESS': env['DBUS_SYSTEM_BUS_ADDRESS']}
+    assert 'SESSION_RUNTIME_DIR' not in shell_env
+    with (runtime / 'noctalia.log').open('w') as log, sp.Popen(
+            [exe], env=shell_env, stdout=log, stderr=sp.STDOUT) as shell:
+        try:
+            fixture.wait_for((runtime / f'noctalia-dmenu-{name}.sock').is_socket, 'ordinary dmenu socket')
+            assert (runtime / f'noctalia-{name}.sock').is_socket()
+            assert (runtime / f'noctalia-{name}.lock').is_file()
+            result = sp.run([exe, 'msg', 'log-level-status'], env=shell_env, capture_output=True, timeout=5, check=True)
+            assert result.stdout
+        finally:
+            if shell.poll() is None:
+                shell.terminate()
+                shell.wait(timeout=10)
+    print('Ordinary Noctalia retained per-display sockets, lock, and command syntax', flush=True)
 
 
 def verify_ordinary_niri(root, args, parent_socket, env):
@@ -328,6 +428,8 @@ def verify_ordinary_niri(root, args, parent_socket, env):
                     assert lock.read_text().strip() == str(proc.pid)
                     assert Path(f'/tmp/.X11-unix/{lock.name[1:-5]}').is_socket()
                 ipc = next(runtime.glob('niri.*.sock'))
+                if not off and not args.expect_stock_ipc_failure:
+                    verify_ordinary_noctalia(args, runtime, ordinary_env, ipc)
                 # Native quit can close IPC before delivering the action reply.
                 result = sp.run([args.niri, 'msg', 'action', 'quit', '--skip-confirmation'],
                                 env=ordinary_env | {'NIRI_SOCKET': str(ipc)}, capture_output=True, timeout=5)
@@ -357,6 +459,8 @@ def main():
     parser.add_argument('--expect-stock-ipc-failure', action='store_true',
                         help='verify the stock absolute-display IPC failure, then use Niri IPC to log out')
     parser.add_argument('--logs', type=lambda p: Path(p).absolute(), help='new directory to retain logs/screenshots')
+    parser.add_argument('--keep-tmp', action='append', type=Path, default=[],
+                        help='direct child directory of /tmp to retain as test input (repeatable)')
     args = parser.parse_args()
     # Require an unprivileged user's root mapping, with no host interfaces in
     # view. Private mounts may only obscure fixture paths, never the host /tmp.
@@ -364,17 +468,17 @@ def main():
     assert os.getuid() == 0 and len(uid_map) == 3 and uid_map[0] == '0' and int(uid_map[1]) > 0 and uid_map[2] == '1'
     assert {name for _, name in socket.if_nameindex()} == {'lo'}, 'unshare the network namespace'
     for path in (args.stage, args.dinit, args.with_device, args.without_seat, args.niri, args.satellite, args.noctalia):
-        assert not path.is_relative_to('/tmp') and all(c.isalnum() or c in '/._-' for c in str(path)), path
+        assert all(c.isalnum() or c in '/._-' for c in str(path)), path
     if args.logs:
-        assert not args.logs.resolve().is_relative_to('/tmp'), 'keep logs outside private /tmp'
+        if args.logs.is_relative_to('/tmp'):
+            assert any(args.logs.is_relative_to(path.resolve()) and args.logs != path.resolve()
+                       for path in args.keep_tmp), 'retain the /tmp directory containing the requested logs'
         args.logs.mkdir(mode=0o700)
-    for target in ['/tmp', '/dev/dri', '/dev/input', '/dev/snd']:
+    for target in ['/dev/dri', '/dev/input', '/dev/snd']:
         if Path(target).is_dir():
-            mode = '1777' if target == '/tmp' else '0755'
-            sp.run(['mount', '-t', 'tmpfs', '-o', f'mode={mode},size=256m', 'tmpfs', target], check=True)
-    Path('/tmp/.X11-unix').mkdir()
-    Path('/tmp/.X11-unix').chmod(0o1777)
-    with tempfile.TemporaryDirectory(prefix='ssm-niri-', dir='/var/tmp') as tmp, contextlib.ExitStack() as children:
+            sp.run(['mount', '-t', 'tmpfs', '-o', 'mode=0755,size=256m', 'tmpfs', target], check=True)
+    with (fixture.private_tmp(args.keep_tmp), tempfile.TemporaryDirectory(prefix='ssm-niri-', dir='/tmp') as tmp,
+          contextlib.ExitStack() as children):
         root = Path(tmp)
         bus_config = root / 'bus.conf'
         bus_config.write_text('''<busconfig><type>session</type><auth>EXTERNAL</auth>
@@ -413,16 +517,29 @@ def main():
                'LIBGL_ALWAYS_SOFTWARE': '1', 'XWAYLAND_NO_GLAMOR': '1'}
         weston_env = env | {'XDG_RUNTIME_DIR': str(parent_socket.parent),
                             'DBUS_SESSION_BUS_ADDRESS': f'unix:path={root}/absent-parent-bus'}
-        weston_log = root / 'weston.log'
-        with weston_log.open('w') as log, sp.Popen(
-                ['weston', '--backend=headless', '--renderer=pixman', '--shell=kiosk', '--fake-seat',
-                 '--no-config', '--idle-time=0', '--socket=fixture-parent'], env=weston_env,
-                stdout=log, stderr=sp.STDOUT) as parent:
+        with contextlib.ExitStack() as parents:
+            parent_logs = []
+            sockets = [parent_socket]
+            if not args.expect_stock_ipc_failure:
+                # An obscured fullscreen client in kiosk-shell may not get
+                # frame callbacks. Give each nested Niri its own parent.
+                sockets.append(parent_socket.with_name('fixture-second'))
+            for endpoint in sockets:
+                weston_log = root / f'{endpoint.name}.log'
+                parent_logs.append(weston_log)
+                log = parents.enter_context(weston_log.open('w'))
+                parent = parents.enter_context(sp.Popen(
+                    ['weston', '--backend=headless', '--renderer=pixman', '--shell=kiosk', '--fake-seat',
+                     '--no-config', '--idle-time=0', f'--socket={endpoint.name}'], env=weston_env,
+                    stdout=log, stderr=sp.STDOUT))
+                parents.callback(parent.terminate)
+                fixture.wait_for(endpoint.is_socket, f'headless Weston {endpoint.name}')
             session = None
             try:
-                fixture.wait_for(parent_socket.is_socket, 'headless Weston')
-                session = fixture.Session(root, env | {'XDG_RUNTIME_DIR': str(root / 'shared')}, 'niri', 1)
-                verify(root, args, session)
+                login_env = env | {'XDG_RUNTIME_DIR': str(root / 'shared')}
+                session = fixture.Session(root, login_env, 'niri', 1)
+                with contextlib.ExitStack() as other_logins:
+                    verify(root, args, session, other_logins, login_env)
                 verify_ordinary_niri(root, args, parent_socket, env)
             except BaseException:
                 if not args.logs and session is not None:
@@ -434,16 +551,20 @@ def main():
             finally:
                 try:
                     if args.logs:
-                        files = [weston_log, root / 'before.png', root / 'shell.png', root / 'broker.log']
+                        files = [*parent_logs, root / 'before.png', root / 'shell.png', root / 'broker.log']
                         if session is not None:
                             files.extend(session.root / name for name in ('dinit.log', 'niri.log', 'noctalia.log'))
                         for source in files:
                             if source.is_file():
                                 shutil.copy2(source, args.logs / source.name)
+                        for runtime in (root / 'login.2', root / 'ordinary-on'):
+                            for name in ('dinit.log', 'niri.log', 'noctalia.log'):
+                                source = runtime / name
+                                if source.is_file():
+                                    shutil.copy2(source, args.logs / f'{runtime.name}-{name}')
+                finally:
                     if session is not None:
                         session.cleanup()
-                finally:
-                    parent.terminate()
 
 
 if __name__ == '__main__':

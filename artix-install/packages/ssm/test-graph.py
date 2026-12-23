@@ -4,7 +4,8 @@
 Invocation: unshare --user --map-root-user --mount --net --propagation private \
     python3 test-graph.py STAGED_PACKAGE_ROOT DINIT_BIN_DIR WITHOUT_SEAT
 
-Stage the four SSM package archives in the same *disposable* root outside /tmp.
+Stage the four SSM package archives in the same *disposable* root. Use
+--keep-tmp to keep an explicit input directory visible in the private /tmp.
 Requires Python dbus/GLib bindings, mount, and the real without-seat binary.
 The fixture uses a socketpair, not a live broker, DRM/input, PAM, or power.
 """
@@ -492,23 +493,51 @@ def check_graphs(root, dinit, source, without):
         manager.wait(timeout=10)
 
 
+@contextlib.contextmanager
+def private_tmp(keep):
+    # Save descriptors before mounting the private tmpfs. Only explicitly
+    # selected scratch directories are made visible in the test namespace.
+    # In particular, never expose host X11 sockets or locks.
+    with contextlib.ExitStack() as resources:
+        inputs = {}
+        for path in keep:
+            path = path.resolve(strict=True)
+            assert path.parent == Path('/tmp') and not path.name.startswith('.'), path
+            if path in inputs:
+                continue
+            fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+            resources.callback(os.close, fd)
+            inputs[path] = fd
+        sp.run(['mount', '-t', 'tmpfs', '-o', 'mode=1777,size=256m', 'tmpfs', '/tmp'], check=True)
+        resources.callback(sp.run, ['umount', '/tmp'], check=True)
+        for path, fd in inputs.items():
+            path.mkdir()
+            sp.run(['mount', '--no-canonicalize', '--bind', f'/proc/self/fd/{fd}', path],
+                   pass_fds=(fd,), check=True)
+            resources.callback(sp.run, ['umount', path], check=True)
+        Path('/tmp/.X11-unix').mkdir()
+        Path('/tmp/.X11-unix').chmod(0o1777)
+        yield
+
+
 def main():
-    source, dinit, without = (Path(arg).resolve(strict=True) for arg in sys.argv[1:])
-    assert not any(path.is_relative_to('/tmp') for path in (source, dinit, without, Path(__file__).resolve()))
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ('source', 'dinit', 'without'):
+        parser.add_argument(name, type=lambda p: Path(p).resolve(strict=True))
+    parser.add_argument('--keep-tmp', action='append', type=Path, default=[],
+                        help='direct child directory of /tmp to retain as test input (repeatable)')
+    args = parser.parse_args()
     # Refuse to obscure host /tmp without a distinct mount+network namespace.
     # The documented unshare invocation supplies this; the PID 1 namespace's
     # descriptors are intentionally not touched (and may be unreadable).
     uid_map = Path('/proc/self/uid_map').read_text().split()
     assert os.getuid() == 0 and len(uid_map) == 3 and uid_map[0] == '0' and int(uid_map[1]) > 0 and uid_map[2] == '1'
     assert {name for _, name in socket.if_nameindex()} == {'lo'}, 'unshare the network namespace first'
-    sp.run(['mount', '-t', 'tmpfs', '-o', 'mode=1777', 'tmpfs', '/tmp'], check=True)
-    try:
-        Path('/tmp/.X11-unix').mkdir(mode=0o1777)
-        with tempfile.TemporaryDirectory(prefix='ssm-', dir='/var/tmp') as work:
-            check_graphs(Path(work), dinit, source, without)
-        print('Private Dinit graphs, activation, reservation, failure and recovery passed')
-    finally:
-        sp.run(['umount', '/tmp'], check=True)
+    with private_tmp(args.keep_tmp), tempfile.TemporaryDirectory(prefix='ssm-', dir='/tmp') as work:
+        check_graphs(Path(work), args.dinit, args.source, args.without)
+    print('Private Dinit graphs, activation, reservation, failure and recovery passed')
 
 
 if __name__ == '__main__':

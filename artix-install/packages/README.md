@@ -34,6 +34,7 @@ For installation, service commands, and rollback, see the [Artix installation gu
 | `dinit/system-services` | `sglogin-seat-group-dinit`, `sessiond-dinit`, `seat-contextd-dinit`, `seat-deviced-dinit`, `seat-powerd-dinit`, `logind-compat-dinit`, and optional `greetd-seat0-dinit` and `greetd-seat1-dinit` |
 | `dinit/user/service-manager` | `dinit-user-service-manager`; pair with stock Artix `dbus-dinit-user` and optional stock audio services |
 | `niri`, `kwin`, `plasma-workspace` | Pinned `niri-sglogin`, `kwin-sglogin`, and `plasma-workspace-sglogin` builds; ordinary launches and opt-in supervised modes |
+| `noctalia` | Stable Artix recipe pinned to the fork with login-local IPC; retains the ordinary `noctalia` package and CLI |
 | `ssm` | `niri-ssm`, `plasma-ssm`, and separately selectable `noctalia-ssm-srv` and `pipewire-ssm-srv` |
 
 Build the three `multiseatd` outputs from the same recipe revision. The
@@ -157,8 +158,8 @@ not removed by upgrading the packages.
 
 In the stock Niri login, configure Noctalia without the default uncoordinated
 fallbacks. The separate supervised Niri entry uses login1 power requests and
-Niri’s committed quit helper. See the desktop README for the stock Noctalia
-IPC limitation:
+Niri’s committed quit helper. Its optional Noctalia service requires the
+session-runtime-capable build in this package set:
 
 ```toml
 [shell.session.power]

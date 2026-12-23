@@ -1,0 +1,94 @@
+# Based on Artix's stable noctalia 5.6.0-1 recipe.
+# Maintainer: Peter Jung <ptr1337@archlinux.org>
+# Maintainer: Noctalia Team <team@noctalia.dev>
+
+pkgname=noctalia
+pkgver=5.6.0
+pkgrel=1.1
+pkgdesc='A sleek, customizable desktop shell crafted for Wayland'
+arch=('x86_64' 'aarch64')
+url='https://github.com/shaitan-machine1/noctalia'
+license=('MIT')
+provides=('noctalia-session-runtime=1')
+depends=(
+  'bash'
+  'cairo'
+  'curl'
+  'fontconfig'
+  'freetype2'
+  'git'
+  'glib2'
+  'glibc'
+  'harfbuzz'
+  'hicolor-icon-theme'
+  'jemalloc'
+  'libgcc'
+  'libglvnd'
+  'libical'
+  'libjxl'
+  'libpipewire'
+  'libqalculate'
+  'librsvg'
+  'libsecret'
+  'libsndfile'
+  'libsodium'
+  'libstdc++'
+  'libwebp'
+  'libwireplumber'
+  'libxkbcommon'
+  'libxml2'
+  'md4c'
+  'pam'
+  'polkit'
+  'pango'
+  'sdbus-cpp'
+  'tomlplusplus'
+  'wayland'
+)
+optdepends=(
+  'ddcutil: monitor brightness control'
+  'power-profiles-daemon: power profile management'
+  'upower: battery and power device integration'
+)
+
+makedepends=(
+  'meson'
+  'ninja'
+  'nlohmann-json'
+  'pkgconf'
+  'stb'
+  'wayland-protocols'
+)
+_commit=7b659efb2240535f41e071c3421dec354f7c3f4f
+source=("${pkgname}-${_commit}.tar.gz::${url}/archive/${_commit}.tar.gz")
+sha256sums=('e18582d8fdf2ce822eff5fc245aa4c893e8a21515ec5d0c76ea500e3e80bf4fd')
+
+build() {
+  CXXFLAGS+=" -Wno-unused-result"
+  artix-meson "${pkgname}-${_commit}" build-release \
+    -Db_ndebug=true \
+    -Dtests=disabled
+  meson compile -C build-release
+  for shell in bash fish zsh; do
+    build-release/noctalia completions "$shell" > "${shell}-completion"
+  done
+}
+
+check() {
+  # Keep the stock release build options and run the targeted downstream test.
+  local source_root="${pkgname}-${_commit}"
+  "${CXX:-c++}" -std=c++23 -I"$source_root/src" \
+    "$source_root/tests/runtime_endpoint_test.cpp" "$source_root/src/core/runtime_endpoint.cpp" \
+    -o runtime-endpoint-test
+  ./runtime-endpoint-test
+}
+
+package() {
+  meson install -C build-release --destdir "${pkgdir}"
+
+  install -Dm644 "${pkgname}-${_commit}/LICENSE" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+  install -Dm644 "${pkgname}-${_commit}/README.md" "${pkgdir}/usr/share/doc/${pkgname}/README.md"
+  install -Dm644 bash-completion "${pkgdir}/usr/share/bash-completion/completions/${pkgname}"
+  install -Dm644 fish-completion "${pkgdir}/usr/share/fish/vendor_completions.d/${pkgname}.fish"
+  install -Dm644 zsh-completion "${pkgdir}/usr/share/zsh/site-functions/_${pkgname}"
+}

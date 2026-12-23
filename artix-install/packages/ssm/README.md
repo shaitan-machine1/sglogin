@@ -61,10 +61,12 @@ not mean the graph stopped. PAM owns final login runtime cleanup.
 
 Niri reports readiness after binding the local Wayland and IPC sockets and
 listening on the reserved X11 display. It uses on-demand Xwayland Satellite
-without an extra auth cookie. Niri does not auto-restart. Stock Noctalia
-v5.6.0 can render here, but embeds the absolute `WAYLAND_DISPLAY` in its IPC
-socket filename, breaking `noctalia msg` (including its IPC logout command).
-Use the Niri quit action. There is no Wayland alias or stock Noctalia patch.
+without an extra auth cookie. Niri does not auto-restart. The optional
+Noctalia service requires the [session-runtime-capable package](../noctalia/README.md).
+The shell, `noctalia msg`, and `noctalia dmenu` use sockets inside the login's
+`SESSION_RUNTIME_DIR`, and the single-instance lock is scoped to the login.
+Existing shortcuts and scripts need no flag changes. `noctalia msg session
+logout` asks Niri to quit and stops only that login's graph.
 
 Plasma launches `kwin_wayland --drm --libseat` and waits for its readiness
 notification and KSMServer's D-Bus responsiveness before starting the shell.
@@ -95,30 +97,33 @@ redirect KWin-internal helpers. Inspect the graph and runtime logs (`niri.log`, 
 
 Stage the four SSM split packages together, without installing them. Use the
 session-capable Dinit build, Python with D-Bus/GLib bindings, and real seat
-wrappers. Use absolute input paths outside `/tmp` (the fixture mounts a private
-tmpfs there).
+wrappers. The fixture mounts a private `/tmp`; to pass inputs staged there,
+keep them under an explicit direct child directory using `--keep-tmp`.
 
 ```sh
+work=/tmp/desktop-test  # a disposable directory containing staged inputs
 unshare --user --map-root-user --mount --net --propagation private \
-  python3 test-graph.py /var/tmp/ssm-stage /var/tmp/dinit-bin /var/tmp/seat-bin/without-seat
+  python3 test-graph.py --keep-tmp "$work" \
+  "$work/ssm-stage" "$work/dinit-bin" "$work/seat-bin/without-seat"
 ```
 
 The graph test uses stand-ins for compositor processes. For real nested Niri,
-use Weston with headless pixman and `--fake-seat`, extracted stock Noctalia,
-Xwayland, `xprop`, `wayland-info`, `ffmpeg` and the PipeWire/Pulse tools:
+use Weston with headless pixman and `--fake-seat`, the session-capable Noctalia
+package, Xwayland, `xprop`, `wayland-info`, `ffmpeg` and the PipeWire/Pulse tools:
 
 ```sh
 unshare --user --map-root-user --mount --net --propagation private \
-  python3 test-niri-noctalia.py \
-  --stage /var/tmp/ssm-stage --dinit /var/tmp/dinit-bin \
-  --with-device /var/tmp/seat-bin/with-device \
-  --without-seat /var/tmp/seat-bin/without-seat \
-  --niri /var/tmp/niri-bin/niri --satellite /var/tmp/niri-bin/xwayland-satellite \
-  --noctalia /var/tmp/stock-noctalia --logs /var/tmp/new-smoke-logs
+  python3 test-niri-noctalia.py --keep-tmp "$work" \
+  --stage "$work/ssm-stage" --dinit "$work/dinit-bin" \
+  --with-device "$work/seat-bin/with-device" \
+  --without-seat "$work/seat-bin/without-seat" \
+  --niri "$work/niri-bin/niri" --satellite "$work/niri-bin/xwayland-satellite" \
+  --noctalia "$work/noctalia-stage" --logs "$work/new-smoke-logs"
 ```
 
-Use `--expect-stock-ipc-failure` to verify the known stock Noctalia IPC
-failure while continuing logout checks through Niri IPC. `--routing-only`
-checks local audio round trips without playing a sample. Both tests omit PAM
+The default test checks two same-UID logins and ordinary Noctalia startup.
+`--expect-stock-ipc-failure` can reproduce the stock Noctalia failure with
+absolute Wayland paths; it is not acceptance of the session-capable package.
+`--routing-only` checks local audio round trips without playing a sample. Both tests omit PAM
 and actual seat/device access. `test-plasma-logout.py /path/to/plasma-shutdown`
 separately covers the staged shutdown executable with a simulated power peer.
