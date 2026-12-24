@@ -1,0 +1,25 @@
+#!/usr/bin/bash
+# SPDX-License-Identifier: GPL-3.0-only
+# Helpers called by the desktop launchers before setting up their endpoints.
+fail() { printf '%s-ssm: %s\n' "$desktop" "$*" >&2; exit 1; }
+
+session_validate_runtime() {
+    runtime=${SESSION_RUNTIME_DIR-}
+    config=${XDG_CONFIG_HOME:-${HOME:?}/.config}
+    [[ $config == /* ]] || fail 'XDG_CONFIG_HOME must be absolute'
+    [[ $runtime =~ ^(/[A-Za-z0-9._-]+)+$ && ! $runtime/ =~ /\.\.?/ && ! -L $runtime ]] \
+        || fail 'expected an absolute SESSION_RUNTIME_DIR with a real directory at its final component'
+    [[ ${XDG_RUNTIME_DIR-} == /* && -d $XDG_RUNTIME_DIR && -x $XDG_RUNTIME_DIR && ! $XDG_RUNTIME_DIR -ef $runtime ]] \
+        || fail 'expected a separate, accessible shared XDG_RUNTIME_DIR from PAM'
+    [[ $0 == /* ]] || fail 'launch the desktop entry using its installed absolute path'
+    [[ -d $runtime && $(stat -c '%u:%a' -- "$runtime") == "$EUID:700" ]] \
+        || fail 'login runtime must be owned by this user with mode 0700'
+}
+
+session_check_socket_paths() {
+    local LC_ALL=C socket path
+    for socket; do
+        path=$runtime/$socket
+        (( ${#path} < 108 )) || fail "Unix socket path too long: $path"
+    done
+}

@@ -5,6 +5,6 @@ export LC_ALL=C
 fail() { printf 'xdisplay: %s\n' "$*" >&2; exit 1; }
 desktop=${0%/*}
 desktop=${desktop##*/}
-[[ $# == 0 && ( $desktop == niri || $desktop == plasma ) ]] || fail 'invalid exit hook invocation'
+[[ $# == 0 && $desktop =~ ^[a-z][a-z0-9-]*$ ]] || fail 'invalid exit hook invocation'
 source "/usr/share/dinit.d/ssm/$desktop/reserve-xdisplay"
-xlock_release "$desktop"
+xlock_release "${SGLOGIN_XLOCK_MODE-}"

@@ -1,4 +1,23 @@
 #!/usr/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
+set -euo pipefail
 desktop=plasma
-source /usr/share/dinit.d/ssm/plasma/run-session
+entry=/usr/share/dinit.d/ssm/$desktop
+source "$entry/session-environment"
+session_validate_runtime
+# Also account for KSMServer's temporary socket beside its public endpoint.
+session_check_socket_paths dinitctl bus wayland ksmserver.sock iXXXXXX/s
+
+# Use the kernel hostname, not an inherited HOSTNAME value.
+host=$(</proc/sys/kernel/hostname)
+[[ $host =~ ^[A-Za-z0-9._-]+$ ]] || fail 'invalid hostname for the local ICE endpoint'
+export XDG_CURRENT_DESKTOP=KDE XDG_SESSION_DESKTOP=KDE XDG_SESSION_TYPE=wayland
+export KDE_FULL_SESSION=true KDE_SESSION_VERSION=6 KDE_SESSION_UID="$EUID" XDG_MENU_PREFIX=plasma-
+export XDG_CONFIG_DIRS="$config/kdedefaults:${XDG_CONFIG_DIRS:-/etc/xdg}"
+export WAYLAND_DISPLAY="$runtime/wayland" DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime/bus"
+export XAUTHORITY="$runtime/Xauthority" SESSION_MANAGER="unix/$host:$runtime/ksmserver.sock"
+export ICEAUTHORITY="$runtime/ICEauthority"
+
+source "$entry/reserve-xdisplay"
+xlock_setup paired
+source "$entry/run-session" "$desktop"

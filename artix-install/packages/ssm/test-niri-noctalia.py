@@ -177,7 +177,6 @@ def session_client_env(session):
         'NIRI_SOCKET': str(runtime / 'niri.sock'), 'DBUS_SESSION_BUS_ADDRESS': f'unix:path={runtime}/bus',
         'PIPEWIRE_RUNTIME_DIR': str(runtime), 'PULSE_RUNTIME_PATH': str(runtime / 'pulse')}
     env.pop('SEAT_CONTEXTD_AUTHORITY_FD')
-    env.pop('XAUTHORITY')
     return env
 
 
@@ -423,7 +422,6 @@ def verify_ordinary_niri(root, args, parent_socket, env):
                           f'xwayland-satellite {{ path "{args.satellite}";{toggle} }}\n')
         ordinary_env = env | {'XDG_RUNTIME_DIR': str(runtime), 'WAYLAND_DISPLAY': str(parent_socket),
                               'DBUS_SESSION_BUS_ADDRESS': f'unix:path={runtime}/absent-bus'}
-        ordinary_env.pop('XAUTHORITY')
         if off:
             ordinary_env['SESSION_RUNTIME_DIR'] = str(runtime)  # existing runtime, truly absent helper
         locks = set(Path('/tmp').glob('.X*-lock'))
@@ -527,7 +525,6 @@ def main():
             children.callback(lambda endpoint=listener: assert_unused(endpoint))
         assets = args.noctalia / 'usr/share/noctalia/assets'
         env = {'PATH': f'{args.dinit}:{root / "bin"}:/usr/bin', 'LANG': 'C.UTF-8', 'HOME': str(root / 'home'),
-               'XAUTHORITY': str(root / 'stale-xauthority'),
                'XDG_CONFIG_HOME': str(root / 'config'), 'XDG_CACHE_HOME': str(root / 'cache'),
                'XDG_DATA_HOME': str(root / 'data'), 'XDG_STATE_HOME': str(root / 'state'),
                'XDG_DATA_DIRS': str(root / 'data'), 'XDG_CONFIG_DIRS': str(root / 'no-config'),

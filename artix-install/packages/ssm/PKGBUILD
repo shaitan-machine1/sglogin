@@ -16,7 +16,7 @@ _install_entry() {
     install -Dm755 "$startdir/$desktop/$file" "$root/$file"
   done
   install -Dm755 "$startdir/shared/"{end-session,launch-bus} -t "$root/"
-  install -Dm644 "$startdir/shared/"{run-session,reserve-xdisplay} -t "$root/"
+  install -Dm644 "$startdir/shared/"{reserve-xdisplay,run-session,session-environment} -t "$root/"
   install -Dm755 "$startdir/shared/on-exit" "$pkgdir/usr/share/dinit/session/$desktop/on-exit"
   install -Dm644 "$startdir/$desktop/"{desktop-boot,user-boot} -t "$root/"
   install -Dm644 "$startdir/$desktop/boot.d/"* -t "$root/boot.d/"

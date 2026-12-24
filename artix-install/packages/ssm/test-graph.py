@@ -51,7 +51,10 @@ def actor(role):
         assert 'NOTIFY_FD' not in os.environ, 'bus readiness marker leaked to activation'
         values = {k: os.environ.get(k) for k in ['DISPLAY', 'XWAYLAND_DISPLAY', 'WAYLAND_DISPLAY',
                                                 'XAUTHORITY', 'DBUS_SESSION_BUS_ADDRESS', 'SESSION_RUNTIME_DIR',
-                                                'XDG_RUNTIME_DIR', 'PIPEWIRE_RUNTIME_DIR', 'PULSE_RUNTIME_PATH']}
+                                                'XDG_RUNTIME_DIR', 'PIPEWIRE_RUNTIME_DIR', 'PULSE_RUNTIME_PATH',
+                                                'XDG_CURRENT_DESKTOP', 'XDG_SESSION_DESKTOP', 'XDG_CONFIG_DIRS',
+                                                'NIRI_SOCKET', 'KDE_FULL_SESSION', 'SESSION_MANAGER', 'ICEAUTHORITY',
+                                                'DESKTOP_STARTUP_ID']}
         (root / 'activation.json').write_text(json.dumps(values))
     if role in ('niri', 'kwin'):
         args = sys.argv[3:]
@@ -160,6 +163,7 @@ def wait_for(test, label, timeout=12):
 
 class Session:
     def __init__(self, root, env, desktop, sid, *, failure=False, gate=False, hold=False):
+        self.desktop = desktop
         # Neither entry assumes Neosession's runtime basename convention.
         self.root = (root / 'login-alias' if (root / 'login-alias').is_symlink() else root) / f'login.{sid}'
         self.root.mkdir(mode=0o700)
@@ -270,7 +274,7 @@ exec "$@"
         (config / f'{name}.service').write_text(f'[D-BUS Service]\nName={name}\nExec={actor_cmd} {role}\n')
 
 
-def verify_activation(session, lock, *, xauthority=None):
+def verify_activation(session, lock):
     address = f'unix:path={session.root}/bus'
     sp.run(['dbus-send', f'--bus={address}', '--print-reply', '--reply-timeout=5000',
             '--dest=org.sglogin.Fixture', '/', 'org.freedesktop.DBus.Peer.Ping'],
@@ -278,11 +282,22 @@ def verify_activation(session, lock, *, xauthority=None):
     values = json.loads((session.root / 'activation.json').read_text())
     display = ':' + lock.name[2:-5]
     assert values['DBUS_SESSION_BUS_ADDRESS'].split(',guid=')[0] == address, values
+    plasma = session.desktop == 'plasma'
+    desktop = 'KDE' if plasma else 'niri'
+    config_dirs = session.env['XDG_CONFIG_DIRS']
+    if plasma:
+        config_dirs = f"{session.env['XDG_CONFIG_HOME']}/kdedefaults:{config_dirs}"
     assert {k: v for k, v in values.items() if k != 'DBUS_SESSION_BUS_ADDRESS'} == {
         'DISPLAY': display, 'XWAYLAND_DISPLAY': display, 'WAYLAND_DISPLAY': str(session.root / 'wayland'),
-        'XAUTHORITY': xauthority, 'SESSION_RUNTIME_DIR': str(session.root),
+        'XAUTHORITY': str(session.root / 'Xauthority') if plasma else None, 'SESSION_RUNTIME_DIR': str(session.root),
         'XDG_RUNTIME_DIR': session.env['XDG_RUNTIME_DIR'],
-        'PIPEWIRE_RUNTIME_DIR': str(session.root), 'PULSE_RUNTIME_PATH': str(session.root / 'pulse')}, values
+        'PIPEWIRE_RUNTIME_DIR': str(session.root), 'PULSE_RUNTIME_PATH': str(session.root / 'pulse'),
+        'XDG_CURRENT_DESKTOP': desktop, 'XDG_SESSION_DESKTOP': desktop, 'XDG_CONFIG_DIRS': config_dirs,
+        'NIRI_SOCKET': None if plasma else str(session.root / 'niri.sock'),
+        'KDE_FULL_SESSION': 'true' if plasma else None,
+        'SESSION_MANAGER': f'unix/{socket.gethostname()}:{session.root}/ksmserver.sock' if plasma else None,
+        'ICEAUTHORITY': str(session.root / 'ICEauthority') if plasma else None,
+        'DESKTOP_STARTUP_ID': session.env['DESKTOP_STARTUP_ID']}, values
 
 
 def check_graphs(root, dinit, source, without):
@@ -293,19 +308,17 @@ def check_graphs(root, dinit, source, without):
     shared = root / 'shared'
     shared.mkdir(mode=0o700)
     (shared / 'user-service').write_text('type = internal\n')
-    env = os.environ | {'XDG_RUNTIME_DIR': str(shared), 'PULSE_SERVER': 'stale',
-                        'PIPEWIRE_REMOTE': 'stale', 'PATH': f'{dinit}:{os.environ["PATH"]}', 'XDG_CONFIG_HOME': str(root / 'config'),
-                        'XDG_DATA_DIRS': str(root / 'data'), 'HOME': str(root / 'home'),
-                        'DBUS_SYSTEM_BUS_ADDRESS': f'unix:path={root}/nonexistent-system-bus',
-                        'DISPLAY': ':8', 'XAUTHORITY': str(root / 'stale-xauthority'),
-                        'DINIT_SOCKET_PATH': '/no/dinit'}
-    env.pop('XDG_SESSION_ID', None)
-    user_env = env.copy()
-    user_env.pop('DINIT_SOCKET_PATH')
-    manager = sp.Popen([dinit / 'dinit', '--user', '--services-dir', shared, 'user-service'], env=user_env)
+    env = {'PATH': f'{dinit}:{os.environ["PATH"]}', 'LANG': 'C.UTF-8', 'HOME': str(root / 'home'),
+           'XDG_RUNTIME_DIR': str(shared), 'XDG_CONFIG_HOME': str(root / 'config'),
+           'XDG_DATA_DIRS': str(root / 'data'), 'XDG_CONFIG_DIRS': str(root / 'config-defaults'),
+           'DBUS_SYSTEM_BUS_ADDRESS': f'unix:path={root}/nonexistent-system-bus',
+           'DESKTOP_STARTUP_ID': 'fixture-startup-id', 'DISPLAY': ':8', 'WAYLAND_DISPLAY': 'stale',
+           'XDG_CURRENT_DESKTOP': 'stale', 'XDG_SESSION_DESKTOP': 'stale',
+           'SGLOGIN_XLOCK_MODE': 'stale', 'HOSTNAME': 'stale'}
+    manager = sp.Popen([dinit / 'dinit', '--user', '--services-dir', shared, 'user-service'], env=env)
 
     def user_status():
-        return sp.run([dinit / 'dinitctl', '--user', 'is-started', 'user-service'], env=user_env,
+        return sp.run([dinit / 'dinitctl', '--user', 'is-started', 'user-service'], env=env,
                       capture_output=True, timeout=5).returncode == 0
 
     sessions = []
@@ -324,6 +337,15 @@ def check_graphs(root, dinit, source, without):
         endpoint.listen()
     try:
         wait_for(user_status, 'per-user manager')
+        # Hit the 108-byte limit at a socket below the runtime, not at the directory itself.
+        sid_length = 108 - len(os.fsencode(root / 'login-alias' / 'login.')) - len('/pipewire-0-manager')
+        for desktop in ('niri', 'plasma'):
+            long_path = Session(root, env, desktop, desktop[0] * sid_length)
+            sessions.append(long_path)
+            assert long_path.proc.wait(timeout=5) == 1 and 'Unix socket path too long' in long_path.log.read_text()
+            assert not (long_path.root / 'pulse').exists()
+        assert list(Path('/tmp').glob('.X*-lock')) == [foreign_lock]
+
         a = start('niri', gate=True)
         wait_for(lambda: (a.root / 'compositor-starts').exists(), 'initial compositor exec')
         assert not a.ready(), a.log.read_text()
@@ -378,6 +400,7 @@ def check_graphs(root, dinit, source, without):
         (user / 'niri').write_text('type = internal\n')
         shadowed = start('niri')
         assert shadowed.proc.wait(timeout=5) == 1 and 'ambiguous definition: niri' in shadowed.log.read_text()
+        assert list(Path('/tmp').glob('.X*-lock')) == [foreign_lock]
         (user / 'niri').unlink()
 
         p = start('plasma', gate=True)
@@ -392,7 +415,7 @@ def check_graphs(root, dinit, source, without):
                     'org.freedesktop.DBus.Peer.Ping'], stdout=sp.DEVNULL, check=True, timeout=10)
         assert len((p.root / 'lazy-kded').read_text().splitlines()) == 1
         lock_p = p.display()
-        verify_activation(p, lock_p, xauthority=str(p.root / 'Xauthority'))
+        verify_activation(p, lock_p)
         bus_stat = (p.root / 'bus').stat()
         starts = p.root / 'compositor-starts'
         p.ctl('signal', 'KILL', 'kwin')
