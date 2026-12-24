@@ -40,9 +40,6 @@ user=$config/dinit.d/ssm/$desktop
     for name in "${core_services[@]}"; do
         [[ -f $entry/boot.d/$name ]] || fail "missing core service $name"
     done
-    if [[ $desktop == niri ]]; then
-        [[ -f $entry/desktop-ready ]] || fail 'missing desktop-ready'
-    fi
     mkdir -p -- "$user/boot.d"
     if [[ ! -e $user/boot && ! -L $user/boot ]]; then
         stage=$(mktemp -- "$user/.boot.XXXXXXXX")

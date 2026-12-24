@@ -1,5 +1,5 @@
 #!/usr/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
 desktop=niri
-core_services=(private-bus niri)
+core_services=(private-bus niri desktop-ready)
 source /usr/share/dinit.d/ssm/niri/run-session

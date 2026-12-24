@@ -29,7 +29,6 @@ package_niri-ssm() {
   depends=(bash coreutils dbus 'dinit-session-scope=1' grep 'niri-sglogin>=26.04-4'
            'seat-contextd>=0.1.0-14' seat-deviced util-linux 'xwayland-satellite>=0.8.3')
   _install_entry niri run launch-niri
-  install -Dm644 "$startdir/niri/desktop-ready" "$pkgdir/usr/share/dinit.d/ssm/niri/desktop-ready"
 }
 
 package_plasma-ssm() {
