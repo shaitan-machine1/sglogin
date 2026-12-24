@@ -1,7 +1,7 @@
 pkgbase=ssm
-pkgname=(niri-ssm plasma-ssm noctalia-ssm-srv pipewire-ssm-srv)
+pkgname=(ssm niri-ssm plasma-ssm noctalia-ssm-srv pipewire-ssm-srv)
 pkgver=0.1.0
-pkgrel=9
+pkgrel=10
 arch=(any)
 url='https://github.com/shaitan-machine1/sglogin'
 license=(GPL-3.0-only)
@@ -9,41 +9,46 @@ license=(GPL-3.0-only)
 _install_entry() {
   local desktop=$1
   shift
-  local root="$pkgdir/usr/share/dinit.d/ssm/$desktop" file
+  local helpers="$pkgdir/usr/libexec/ssm/$desktop"
+  local services="$pkgdir/usr/share/dinit.d/session/$desktop"
   install -Dm644 "$startdir/$desktop-ssm.desktop" \
     "$pkgdir/usr/share/wayland-sessions/$desktop-ssm.desktop"
-  for file in "$@"; do
-    install -Dm755 "$startdir/$desktop/$file" "$root/$file"
-  done
-  install -Dm755 "$startdir/shared/"{end-session,launch-bus,reserve-xdisplay,run-session} -t "$root/"
-  install -Dm644 "$startdir/shared/"{session-environment,xdisplay} -t "$root/"
-  install -Dm755 "$startdir/$desktop/on-exit" "$root/on-exit"
-  install -Dm644 "$startdir/$desktop/services/"{desktop-boot,user-boot} -t "$root/services/"
-  install -Dm644 "$startdir/$desktop/services/boot.d/"* -t "$root/services/boot.d/"
+  (cd "$startdir/$desktop" && install -Dm755 -t "$helpers/" run on-exit "$@")
+  install -Dm644 "$startdir/$desktop/services/"{desktop-boot,user-boot} -t "$services/"
+  install -Dm644 "$startdir/$desktop/services/boot.d/"* -t "$services/boot.d/"
+  install -Dm644 "$startdir/../LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
+
+package_ssm() {
+  pkgdesc='Shared helpers for Dinit desktop sessions'
+  depends=(bash coreutils dbus dinit-session-scope grep util-linux)
+  install -Dm755 "$startdir/shared/"{end-session,launch-bus,run-session,xdisplay} \
+    -t "$pkgdir/usr/libexec/ssm/"
+  install -Dm644 "$startdir/shared/session-environment" -t "$pkgdir/usr/libexec/ssm/"
   install -Dm644 "$startdir/README.md" "$pkgdir/usr/share/doc/$pkgname/README.md"
   install -Dm644 "$startdir/../LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }
 
 package_niri-ssm() {
   pkgdesc='Dinit-supervised Niri login with a private session bus and a reserved Xwayland display'
-  depends=(bash coreutils dbus 'dinit-session-scope=1' grep 'niri-sglogin>=26.04-4'
-           'seat-contextd>=0.1.0-14' seat-deviced util-linux 'xwayland-satellite>=0.8.3')
-  _install_entry niri run launch-niri
+  depends=("ssm=$pkgver-$pkgrel" 'niri-sglogin>=26.04-4'
+           'seat-contextd>=0.1.0-14' seat-deviced 'xwayland-satellite>=0.8.3')
+  _install_entry niri launch-niri
 }
 
 package_plasma-ssm() {
   pkgdesc='Dinit-supervised Plasma login with a private session bus, XSMP and authenticated Xwayland'
-  depends=(bash coreutils dbus 'dinit-session-scope=1' grep kded 'kwin-sglogin>=6.8.3-2' plasma-desktop
+  depends=("ssm=$pkgver-$pkgrel" kded 'kwin-sglogin>=6.8.3-2' plasma-desktop
            'plasma-workspace-sglogin>=6.8.3-3' polkit-kde-agent powerdevil python
-           'seat-contextd>=0.1.0-14' seat-deviced util-linux xorg-xwayland)
+           'seat-contextd>=0.1.0-14' seat-deviced xorg-xwayland)
   optdepends=('xdg-desktop-portal-kde: enables Plasma portal activation alongside the portal frontend')
-  _install_entry plasma run launch-kwin launch-ksmserver wait-for-bus-name
+  _install_entry plasma launch-kwin launch-ksmserver wait-for-bus-name
 }
 
 package_noctalia-ssm-srv() {
   pkgdesc='Selectable Noctalia shell service for a Dinit desktop entry'
   depends=(noctalia 'noctalia-session-runtime=1' logind)
-  install -Dm644 "$startdir/optional/noctalia" "$pkgdir/usr/share/dinit.d/ssm/noctalia"
+  install -Dm644 "$startdir/optional/noctalia" "$pkgdir/usr/share/dinit.d/session/noctalia"
   install -Dm644 "$startdir/../LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }
 
@@ -51,6 +56,6 @@ package_pipewire-ssm-srv() {
   pkgdesc='Selectable audio services for a Dinit desktop entry'
   depends=(pipewire wireplumber pipewire-pulse)
   install -Dm644 "$startdir/optional/"{pipewire-session,pipewire,wireplumber,pipewire-pulse} \
-    -t "$pkgdir/usr/share/dinit.d/ssm/"
+    -t "$pkgdir/usr/share/dinit.d/session/"
   install -Dm644 "$startdir/../LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }

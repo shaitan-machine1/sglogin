@@ -4,7 +4,7 @@
 Invocation: unshare --user --map-root-user --mount --net --propagation private \
     python3 test-graph.py STAGED_PACKAGE_ROOT DINIT_BIN_DIR WITHOUT_SEAT
 
-Stage the four SSM package archives in the same *disposable* root. Use
+Stage the five SSM package archives in the same *disposable* root. Use
 --keep-tmp to keep an explicit input directory visible in the private /tmp.
 Requires Python dbus/GLib bindings, mount, and the real without-seat binary.
 The fixture uses a socketpair, not a live broker, DRM/input, PAM, or power.
@@ -58,6 +58,9 @@ def actor(role):
                                                 'DESKTOP_STARTUP_ID']}
         (root / 'activation.json').write_text(json.dumps(values))
     if role in ('niri', 'kwin'):
+        assert os.environ['LIBSEAT_BACKEND'] == 'seatd'
+        with socket.socket(fileno=int(os.environ['SEATD_FD'])) as seat:
+            assert seat.recv(32) == b'fixture-seatd'
         args = sys.argv[3:]
         if role == 'niri':
             flags = ['--session', '--no-environment-import', '--wayland-socket', '--ipc-socket', '--x11-display']
@@ -101,6 +104,10 @@ def actor(role):
     if role in names:
         DBusGMainLoop(set_as_default=True)
         bus = dbus.SessionBus()
+        if (root / 'wait-for-dinit-on-bus-loss').exists():
+            # In the bus-loss case, let Dinit stop dependents. Otherwise the
+            # fixture clients can race Dinit by exiting on disconnect first.
+            bus.set_exit_on_disconnect(False)
         # Retain name objects through the dispatch loop.
         registered = [dbus.service.BusName(name, bus=bus, do_not_queue=True) for name in names[role]]
         assert len(registered) == len(names[role])
@@ -116,7 +123,12 @@ def verify_x_handoff(root, args):
 
     display = int(option('--xwayland-display')[1:])
     setup = int(option('--xwayland-init-display')[1:])
-    assert setup == display + 100
+    assert 99 <= setup <= 120 and setup != display
+    public_lock, setup_lock = (Path(f'/tmp/.X{n}-lock') for n in (display, setup))
+    parent = os.getppid()
+    assert setup_lock.read_text() == f'{parent:10d}\n'
+    assert public_lock.read_text() != setup_lock.read_text()
+    assert not public_lock.samefile(setup_lock)
     assert option('--socket') == str(root / 'wayland')
     fds = [int(args[i + 1]) for i, arg in enumerate(args) if arg == '--xwayland-fd']
     fds.append(int(option('--xwayland-initfd')))
@@ -143,8 +155,10 @@ def verify_x_handoff(root, args):
         assert fields[2] == b'MIT-MAGIC-COOKIE-1' and len(fields[3]) == 16
         cookies.add(fields[3])
     assert not data and len(cookies) == 1
+    with (root / 'kwin-setups').open('a') as out:
+        out.write(f'{setup}\n')
 
-    if (root / 'hold-x11').exists():
+    if (root / 'hold-x11').exists() and not (root / 'x11-holder').exists():
         # Model an Xwayland descendant still holding the abstract listener.
         # It gets no other listener, authority or readiness FD.
         holder = sp.Popen([sys.executable, '-c', 'import signal; signal.pause()'],
@@ -163,7 +177,7 @@ def wait_for(test, label, timeout=12):
 
 
 class Session:
-    def __init__(self, root, env, desktop, sid, *, failure=False, gate=False, hold=False):
+    def __init__(self, root, env, desktop, sid, *, failure=False, gate=False, hold=False, bus_loss=False):
         self.desktop = desktop
         # Neither entry assumes Neosession's runtime basename convention.
         self.root = (root / 'login-alias' if (root / 'login-alias').is_symlink() else root) / f'login.{sid}'
@@ -174,6 +188,8 @@ class Session:
             (self.root / 'gate-readiness').touch()
         if hold:
             (self.root / 'hold-x11').touch()
+        if bus_loss:
+            (self.root / 'wait-for-dinit-on-bus-loss').touch()
         self.env = env | {'SESSION_RUNTIME_DIR': str(self.root)}
         self.socket = self.root / 'dinitctl'
         self.log = self.root / 'dinit.log'
@@ -206,11 +222,15 @@ class Session:
         sp.run([self.root / 'end-session'], env=self.env, stdout=sp.DEVNULL, check=True, timeout=12)
         self.proc.wait(timeout=12)
 
-    def cleanup(self):
+    def stop_holder(self):
         holder = self.root / 'x11-holder'
         if holder.exists():
             with contextlib.suppress(ProcessLookupError):
                 os.kill(int(holder.read_text()), signal.SIGKILL)
+            holder.unlink()
+
+    def cleanup(self):
+        self.stop_holder()
         if self.proc.poll() is None:
             try:
                 self.end()
@@ -219,8 +239,20 @@ class Session:
                 self.proc.wait(timeout=12)
 
 
+def staged_files(source, root):
+    paths = {'/usr/libexec/ssm': root / 'ssm', '/usr/share/dinit.d/session': root / 'services'}
+    for installed, local in paths.items():
+        shutil.copytree(source / installed.lstrip('/'), local)
+    for local in paths.values():
+        for file in local.rglob('*'):
+            if file.is_file():
+                text = file.read_text()
+                for installed, target in paths.items():
+                    text = text.replace(installed, str(target))
+                yield file, text
+
+
 def stage(source, root, dinit, without):
-    shutil.copytree(source / 'usr/share/dinit.d/ssm', root / 'ssm')
     fake = root / 'executables'
     fake.mkdir()
     actor_cmd = f'{sys.executable} {Path(__file__).resolve()} --actor'
@@ -232,12 +264,17 @@ def stage(source, root, dinit, without):
         path.write_text(f'#!/bin/sh\nexec {actor_cmd} {role} "$@"\n')
         path.chmod(0o755)
     path = fake / 'with-device'
-    path.write_text(f'''#!/usr/bin/bash
-set -eu
-[[ $1 == -- && -p /proc/$$/fd/${{NOTIFY_FD:?}} ]]
-[[ -S /proc/$$/fd/${{SEAT_CONTEXTD_AUTHORITY_FD:?}} ]]
-shift
-exec {without} -- "$@"
+    path.write_text(f'''#!{sys.executable}
+import os, socket, stat, sys
+assert sys.argv[1] == '--'
+assert stat.S_ISFIFO(os.fstat(int(os.environ['NOTIFY_FD'])).st_mode)
+assert stat.S_ISSOCK(os.fstat(int(os.environ['SEAT_CONTEXTD_AUTHORITY_FD'])).st_mode)
+stream, peer = socket.socketpair()
+peer.sendall(b'fixture-seatd')
+peer.close()
+stream.set_inheritable(True)
+os.environ.update(LIBSEAT_BACKEND='seatd', SEATD_FD=str(stream.fileno()))
+os.execv({str(without)!r}, [{str(without)!r}, '--', *sys.argv[2:]])
 ''')
     path.chmod(0o755)
     (fake / 'dinit').symlink_to(dinit / 'dinit')
@@ -251,22 +288,20 @@ shift
 exec "$@"
 ''')
     probe.chmod(0o755)
-    for file in (root / 'ssm').rglob('*'):
-        if file.is_file():
-            text = file.read_text().replace('/usr/share/dinit.d/ssm', str(root / 'ssm'))
-            # Probe the entry cwd before the command can change it. Include
-            # scripted stop commands and optional services, but not Plasma.
-            relative = file.relative_to(root / 'ssm')
-            if relative.parts[0] == 'niri' or len(relative.parts) == 1:
-                text = re.sub(r'^(command|stop-command) = ',
-                              lambda match: f'{match[0]}{probe} cwd-{file.name}-{match[1]} ',
-                              text, flags=re.M)
-            text = text.replace('/usr/bin/without-seat', str(without))
-            for exe in fake.iterdir():
-                for prefix in ('/usr/bin', '/usr/lib'):
-                    # Match executable paths, including Python exec targets.
-                    text = re.sub(rf'{prefix}/{re.escape(exe.name)}(?=[\s\x22\x27])', str(exe), text)
-            file.write_text(text)
+    for file, text in staged_files(source, root):
+        # Probe the service cwd before the command can change it. Include
+        # scripted stop commands and optional services, but not Plasma.
+        relative = file.relative_to(root)
+        if relative.parts[0] == 'services' and (relative.parts[1] == 'niri' or len(relative.parts) == 2):
+            text = re.sub(r'^(command|stop-command) = ',
+                          lambda match: f'{match[0]}{probe} cwd-{file.name}-{match[1]} ',
+                          text, flags=re.M)
+        text = text.replace('/usr/bin/without-seat', str(without))
+        for exe in fake.iterdir():
+            for prefix in ('/usr/bin', '/usr/lib'):
+                # Match executable paths, including Python exec targets.
+                text = re.sub(rf'{prefix}/{re.escape(exe.name)}(?=[\s\x22\x27])', str(exe), text)
+        file.write_text(text)
     config = root / 'data/dbus-1/services'
     config.mkdir(parents=True)
     for name, role in [('org.sglogin.Fixture', 'activation'), ('org.kde.kded6', 'kded')]:
@@ -382,7 +417,7 @@ def check_graphs(root, dinit, source, without):
         assert list(Path('/tmp').glob('.X*-lock')) == [foreign_lock]
 
         # The desktop entry still owns cleanup if it cannot exec run-session.
-        niri_launcher = root / 'ssm/niri/run-session'
+        niri_launcher = root / 'ssm/run-session'
         mode = stat.S_IMODE(niri_launcher.stat().st_mode)
         niri_launcher.chmod(0o644)
         try:
@@ -394,7 +429,7 @@ def check_graphs(root, dinit, source, without):
             niri_launcher.chmod(mode)
 
         # Once exec'd, run-session owns cleanup until it execs Dinit.
-        run_session = root / 'ssm/plasma/run-session'
+        run_session = root / 'ssm/run-session'
         original = run_session.read_text()
         run_session.write_text(original.replace(str(root / 'executables/dinit'), str(root / 'not-installed')))
         try:
@@ -413,6 +448,21 @@ def check_graphs(root, dinit, source, without):
         assert list(Path('/tmp').glob('.X*-lock')) == [foreign_lock]
         (user / 'niri').unlink()
 
+        # A compositor exec failure must release both reservations and leave no sockets.
+        kwin = root / 'executables/kwin_wayland'
+        mode = stat.S_IMODE(kwin.stat().st_mode)
+        kwin.chmod(0o644)
+        try:
+            failed_kwin = start('plasma')
+            failed_kwin.proc.wait(timeout=12)
+            assert 'Permission denied' in (failed_kwin.root / 'kwin.log').read_text()
+            assert '[FAILED] kwin' in failed_kwin.log.read_text(), failed_kwin.log.read_text()
+            assert set(Path('/tmp').glob('.X*-lock')) == {foreign_lock}
+            assert not (failed_kwin.root / 'Xauthority').exists()
+            assert set(Path('/tmp/.X11-unix').iterdir()) == {Path('/tmp/.X11-unix/X100')}
+        finally:
+            kwin.chmod(mode)
+
         p = start('plasma', gate=True)
         wait_for(lambda: (p.root / 'compositor-starts').exists(), 'Plasma compositor exec')
         assert not p.ready(), p.log.read_text()
@@ -428,9 +478,16 @@ def check_graphs(root, dinit, source, without):
         verify_activation(p, lock_p)
         bus_stat = (p.root / 'bus').stat()
         starts = p.root / 'compositor-starts'
-        p.ctl('signal', 'KILL', 'kwin')
-        wait_for(lambda: len(starts.read_text().splitlines()) >= 2 and p.ready(), 'Plasma core recovery')
-        assert p.display() == lock_p and (p.root / 'bus').stat().st_ino == bus_stat.st_ino
+        setups = p.root / 'kwin-setups'
+        first_setup = Path(f'/tmp/.X{setups.read_text().strip()}-lock')
+        public_inode = lock_p.stat().st_ino
+        with first_setup.open() as old_setup:
+            # Kill KWin itself, not its Dinit-managed cleanup wrapper.
+            os.kill(int(starts.read_text().strip()), signal.SIGKILL)
+            wait_for(lambda: len(starts.read_text().splitlines()) >= 2 and p.ready(), 'Plasma core recovery')
+            assert os.fstat(old_setup.fileno()).st_nlink == 0
+        assert p.display() == lock_p and lock_p.stat().st_ino == public_inode
+        assert (p.root / 'bus').stat().st_ino == bus_stat.st_ino
         for name in ('polkit', 'powerdevil'):
             wait_for(lambda: len((p.root / f'{name}-starts').read_text().splitlines()) >= 2, f'{name} relaunched')
         ksm_starts = p.root / 'ksmserver-starts'
@@ -438,8 +495,8 @@ def check_graphs(root, dinit, source, without):
         p.ctl('signal', 'KILL', 'ksmserver')
         wait_for(lambda: len(ksm_starts.read_text().splitlines()) > count and p.ready(), 'KSMServer crash recovery')
         p.end()
-        services = root / 'ssm/plasma/services'
-        offline_dirs = (services, services / 'boot.d', root / 'ssm', user.parent / 'plasma')
+        services = root / 'services/plasma'
+        offline_dirs = (services, services / 'boot.d', root / 'services', user.parent / 'plasma')
         offline = [dinit / 'dinitctl', '--user', '--offline']
         for directory in offline_dirs:
             offline.extend(['--services-dir', directory])
@@ -451,8 +508,9 @@ def check_graphs(root, dinit, source, without):
         assert (user / 'boot.d/pipewire-session').is_symlink() and user_status()
         assert not lock_p.exists(), p.log.read_text()
         num = int(lock_p.name[2:-5])
-        assert not Path(f'/tmp/.X{num + 100}-lock').exists()
-        assert Path(f'/tmp/.X11-unix/X{num}').is_socket(), 'Plasma xdisplay removed a compositor socket'
+        assert not Path(f'/tmp/.X11-unix/X{num}').exists()
+        assert not (p.root / 'Xauthority').exists()
+        assert set(Path('/tmp').glob('.X*-lock')) == {foreign_lock}
 
         # A SIGKILL cannot run the hook. Stop the fixture service children first
         # so no orphan survives the disposable fixture; freeze the manager while
@@ -481,16 +539,19 @@ def check_graphs(root, dinit, source, without):
         collision_lock = collision.display()
         collision_num = int(collision_lock.name[2:-5])
         assert (collision.root / 'x11-holder').exists()
-        collision.ctl('signal', 'KILL', 'kwin')
+        os.kill(int((collision.root / 'compositor-starts').read_text().strip()), signal.SIGKILL)
         collision.proc.wait(timeout=12)
         kwin_log = (collision.root / 'kwin.log').read_text()
         assert 'Address already in use' in kwin_log, kwin_log
         assert '[FAILED] kwin' in collision.log.read_text()
-        assert not collision_lock.exists() and not Path(f'/tmp/.X{collision_num + 100}-lock').exists()
+        assert set(Path('/tmp').glob('.X*-lock')) == {foreign_lock, collision_lock}
         assert not Path(f'/tmp/.X11-unix/X{collision_num}').exists()
+        collision.stop_holder()
+        sp.run([root / 'ssm/xdisplay', 'release', f':{collision_num}'], check=True, timeout=4)
+        assert not collision_lock.exists()
         with socket.socket(socket.AF_UNIX) as check_bus:
             assert check_bus.connect_ex(str(collision.root / 'bus')) != 0
-        lost_bus = start('plasma')
+        lost_bus = start('plasma', bus_loss=True)
         wait_for(lost_bus.ready, 'desktop before bus loss')
         bus_lock = lost_bus.display()
         address = f'unix:path={lost_bus.root}/bus'
@@ -517,6 +578,11 @@ def check_graphs(root, dinit, source, without):
     except BaseException:
         for session in sessions:
             print(session.log.read_text(), file=sys.stderr)
+            kwin_log = session.root / 'kwin.log'
+            if kwin_log.is_file():
+                print(kwin_log.read_text(), file=sys.stderr)
+            if session.proc.poll() is None and session.socket.exists():
+                print(session.ctl('list', check=False).stdout, file=sys.stderr)
         raise
     finally:
         for session in reversed(sessions):

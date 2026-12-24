@@ -1,6 +1,6 @@
 type = process
 working-dir = $HOME
-command = /usr/bin/without-seat -- /usr/share/dinit.d/ssm/niri/launch-bus
+command = /usr/bin/without-seat -- /usr/libexec/ssm/launch-bus
 ready-notification = pipevar:NOTIFY_FD
 restart = false
 start-timeout = 10

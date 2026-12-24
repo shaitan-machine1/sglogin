@@ -1,5 +1,5 @@
 type = scripted
-command = /usr/bin/without-seat -- /usr/share/dinit.d/ssm/plasma/wait-for-bus-name org.kde.ksmserver
+command = /usr/bin/without-seat -- /usr/libexec/ssm/plasma/wait-for-bus-name org.kde.ksmserver
 depends-on = ksmserver
 restart = on-failure
 start-timeout = 20

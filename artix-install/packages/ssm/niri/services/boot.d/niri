@@ -1,6 +1,6 @@
 type = process
 working-dir = $HOME
-command = /usr/share/dinit.d/ssm/niri/launch-niri
+command = /usr/libexec/ssm/niri/launch-niri
 ready-notification = pipevar:NOTIFY_FD
 logfile = $SESSION_RUNTIME_DIR/niri.log
 depends-on = private-bus

@@ -9,7 +9,10 @@ and a separate shared `XDG_RUNTIME_DIR`. Trusted parent aliases are allowed.
 Each login runs `dinit --session`, with its control socket, private D-Bus,
 absolute Wayland socket, compositor IPC and logs in `SESSION_RUNTIME_DIR`.
 The per-user manager remains at `$XDG_RUNTIME_DIR/dinitctl`; neither manager
-controls the other's graph. Use the matching session-capable `dinit-base`.
+controls the other's graph. The shared `ssm` package depends on
+`dinit-session-scope`; it does not pull in the `dinit` init package.
+Launchers and helpers live under `/usr/libexec/ssm/`. SSM explicitly passes
+the selected desktop's service directories to Dinit.
 
 `with-device` replaces marked authority with a fresh seatd stream on each
 compositor launch. `without-seat` drops marked authority for other services.
@@ -33,8 +36,8 @@ its saved selections **offline** with the same service directory order:
 
 ```sh
 desktop=niri                           # or plasma
-common=/usr/share/dinit.d/ssm
-services="$common/$desktop/services"
+common=/usr/share/dinit.d/session
+services="$common/$desktop"
 user="${XDG_CONFIG_HOME:-$HOME/.config}/dinit.d/ssm/$desktop"
 dinitctl --user --offline --services-dir "$services" --services-dir "$services/boot.d" \
   --services-dir "$common" --services-dir "$user" enable pipewire-session
@@ -79,15 +82,19 @@ crash; dependents can restart, but old client connections are not preserved.
 This is not `startplasma`: it does not run `plasma-workspace/env/*.sh`, general
 XDG autostart, saved-session restoration, or systemd scopes.
 
-Plasma reserves a public X11 display and a paired setup display. KWin receives
-both listeners and matching cookies using its existing FD options. Reservations
-survive compositor restarts. The exit hook removes lockfiles for the session's
-`DISPLAY` without checking their identity. It does not remove listeners or the
-runtime. Niri keeps its lock if a listener still exists after a brief wait. A killed Dinit cannot run its
-hook. Later logins skip occupied numbers; a surviving listener may also
-prevent same-login KWin restart. If `:99`–`:120` is exhausted, inspect lock
-ownership and filesystem and abstract listeners before manual removal.
-Neither PAM nor `sessionctl` sweeps X11 reservations.
+The public X11 display stays reserved for the login, including across KWin
+restarts. Plasma's launcher reserves a separate setup display for each KWin
+run and passes both listeners and matching cookies via KWin's FD options. It
+waits for KWin, releases the setup display, and reports KWin's exit status to
+Dinit, which alone decides whether to restart it.
+
+Both desktops use `/usr/libexec/ssm/xdisplay` to reserve or release one lock at a
+time. Release leaves the lock in place if an X11 socket remains after a brief
+wait. It does not remove listeners or the runtime, or verify lockfile identity.
+A SIGKILL of Dinit or the KWin launcher can prevent their respective cleanup.
+Later logins skip occupied numbers; a surviving public listener can prevent a
+same-login KWin restart. If `:99`–`:120` is exhausted, inspect locks and listeners
+before manual removal. Neither PAM nor `sessionctl` sweeps X11 reservations.
 
 KSMServer publishes the login-local ICE endpoint and authority exclusively.
 KWin's private Xwayland EIS helper may still put its PID-specific lock in the
@@ -97,7 +104,7 @@ redirect KWin-internal helpers. Inspect the graph and runtime logs (`niri.log`, 
 
 ## Isolated smoke tests
 
-Stage the four SSM split packages together, without installing them. Use the
+Stage the five SSM split packages together, without installing them. Use the
 session-capable Dinit build, Python with D-Bus/GLib bindings, and real seat
 wrappers. The fixture mounts a private `/tmp`; to pass inputs staged there,
 keep them under an explicit direct child directory using `--keep-tmp`.

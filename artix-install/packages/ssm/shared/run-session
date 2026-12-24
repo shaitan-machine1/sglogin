@@ -4,13 +4,13 @@
 set -euo pipefail
 desktop=${1-}
 [[ $# == 1 && $desktop =~ ^[a-z][a-z0-9-]*$ ]] || { printf '%s\n' 'usage: run-session DESKTOP' >&2; exit 2; }
-common=/usr/share/dinit.d/ssm
-entry=$common/$desktop
-on_exit=$entry/on-exit
+helpers=/usr/libexec/ssm
+on_exit=$helpers/$desktop/on-exit
 trap '"$on_exit" || :' EXIT
 
-services=$entry/services
-source "$entry/session-environment"
+common=/usr/share/dinit.d/session
+services=$common/$desktop
+source "$helpers/session-environment"
 runtime=${SESSION_RUNTIME_DIR:?}
 config=${XDG_CONFIG_HOME:-${HOME:?}/.config}
 user=$config/dinit.d/ssm/$desktop
@@ -40,7 +40,7 @@ mkdir -m 0700 -- "$PULSE_RUNTIME_PATH" || fail 'cannot create login-local Pulse 
             seen[$name]=$dir
         done
     done
-    ln -sT -- "$entry/end-session" "$runtime/end-session" || fail 'cannot install login-local end-session'
+    ln -sT -- "$helpers/end-session" "$runtime/end-session" || fail 'cannot install login-local end-session'
 )
 
 session_exec /usr/bin/dinit --session --on-exit "$on_exit" \

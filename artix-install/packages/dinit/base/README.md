@@ -1,17 +1,16 @@
 # Session-capable Artix Dinit
 
-This recipe preserves the stable Artix `dinit-base` / `dinit` split. Desktop
-sessions need `dinit-base` with the `dinit-session-scope=1` capability; they
-do not need the init package or a change to `/sbin/init`.
+`dinit-session-scope` provides `dinit-base` (the manager, client, checker and
+monitor). Desktop sessions depend on `dinit-session-scope`, not on the optional
+`dinit` init package, and do not need a change to `/sbin/init`.
 
 The baseline is stable Artix `0.23.0-1`, [recipe revision `338387c`][artix],
 with no patches to Dinit source. It builds upstream `v0.23.0` (`1da9c8f`),
 uses Artix's `dinit-init` wrapper and upgrade notice, and obtains package hooks
 from Artix `alpm-hooks` `3.2` (`8ff7143`). The pinned source commit in
 `PKGBUILD` is published on the operator fork's `master` and adds `--session`
-and the exit hook. The base package still contains
-the manager, client, checker and monitor; the init package contains shutdown
-commands, the wrapper and hooks. The installed source notices record the
+and the exit hook. The separate init package still contains shutdown commands,
+the wrapper and hooks. The installed source notices record the
 GPL-3.0-only derivative and upstream Apache-2.0 material.
 
 `dinitctl --session` targets `$SESSION_RUNTIME_DIR/dinitctl`,

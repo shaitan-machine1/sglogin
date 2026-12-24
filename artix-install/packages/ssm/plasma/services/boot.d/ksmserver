@@ -1,5 +1,5 @@
 type = process
-command = /usr/bin/without-seat -- /usr/share/dinit.d/ssm/plasma/launch-ksmserver
+command = /usr/bin/without-seat -- /usr/libexec/ssm/plasma/launch-ksmserver
 depends-on = kwin
 logfile = $SESSION_RUNTIME_DIR/ksmserver.log
 restart = on-failure

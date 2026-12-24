@@ -30,12 +30,12 @@ For installation, service commands, and rollback, see the [Artix installation gu
 | `s6/user/service-manager` | `s6-user-service-manager` |
 | `s6/user/services/{dbus,pipewire}` | `dbus-s6-user`, `pipewire-s6-user` (PipeWire, PulseAudio compatibility and WirePlumber) |
 | `s6/frontend` | `sglogin-s6-frontend`, a drop-in package with the user configuration patch |
-| `dinit/base` | `dinit-base` (session-capable manager and client); `dinit` (optional init-specific binaries and hooks) |
+| `dinit/base` | `dinit-session-scope` (session-capable manager and client; provides `dinit-base`); `dinit` (optional init-specific binaries and hooks) |
 | `dinit/system-services` | `sglogin-seat-group-dinit`, `sessiond-dinit`, `seat-contextd-dinit`, `seat-deviced-dinit`, `seat-powerd-dinit`, `logind-compat-dinit`, and optional `greetd-seat0-dinit` and `greetd-seat1-dinit` |
 | `dinit/user/service-manager` | `dinit-user-service-manager`; pair with stock Artix `dbus-dinit-user` and optional stock audio services |
 | `niri`, `kwin`, `plasma-workspace` | Pinned `niri-sglogin`, `kwin-sglogin`, and `plasma-workspace-sglogin` builds; ordinary launches and opt-in supervised modes |
 | `noctalia` | Stable Artix recipe pinned to the fork with IPC beside the Wayland socket; retains the ordinary `noctalia` package and CLI |
-| `ssm` | `niri-ssm`, `plasma-ssm`, and separately selectable `noctalia-ssm-srv` and `pipewire-ssm-srv` |
+| `ssm` | `ssm` (shared helpers), `niri-ssm`, `plasma-ssm`, and separately selectable `noctalia-ssm-srv` and `pipewire-ssm-srv` |
 
 Build the three `multiseatd` outputs from the same recipe revision. The
 FD-backed `OpenService` API and the provider control protocol changed together.

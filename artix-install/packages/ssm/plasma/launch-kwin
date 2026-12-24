@@ -1,28 +1,30 @@
 #!/usr/bin/python3 -I
 # SPDX-License-Identifier: GPL-3.0-only
-"""Prepare login-owned X11 listeners and exec the compositor, not a supervisor."""
+"""Prepare Xwayland sockets, run one KWin child, and clean up on exit."""
 import contextlib
 import fcntl
 import os
 from pathlib import Path
 import re
+import signal
 import socket
 import stat
 import struct
+import subprocess as sp
 import sys
 
 
 X11 = Path('/tmp/.X11-unix')
 KWIN = '/usr/bin/kwin_wayland'
+XDISPLAY = '/usr/libexec/ssm/xdisplay'
 
 
-def read_reservation(number):
+def check_public_reservation(number):
     with open(os.open(f'/tmp/.X{number}-lock', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as lock:
         info = os.fstat(lock.fileno())
         if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or
                 stat.S_IMODE(info.st_mode) != 0o444 or lock.read(12) != f'{os.getppid():10d}\n'.encode()):
             raise ValueError(f'display :{number} is not reserved by this Dinit')
-        return info
 
 
 def remove_owned(path, kind):
@@ -66,8 +68,7 @@ def bind(stack, address):
     listener = stack.enter_context(socket.socket(socket.AF_UNIX, socket.SOCK_STREAM))
     listener.bind(address)
     listener.listen(socket.SOMAXCONN)
-    os.set_inheritable(listener.fileno(), True)
-    return str(listener.fileno())
+    return listener.fileno()
 
 
 def unlink_created(path, created):
@@ -89,39 +90,67 @@ def launch():
             env.pop('XWAYLAND_DISPLAY') != display or authority != runtime / 'Xauthority'):
         raise ValueError('invalid compositor endpoint configuration')
     number = int(display[1:])
-    setup = number + 100
     directory = X11.lstat()
     if not stat.S_ISDIR(directory.st_mode) or directory.st_uid != 0 or not directory.st_mode & stat.S_ISVTX:
         raise ValueError(f'expected a root-owned sticky directory at {X11}')
-    if not os.path.samestat(read_reservation(number), read_reservation(setup)):
-        raise ValueError('Xwayland setup lock does not match the public lock')
+    check_public_reservation(number)
+    inherited = tuple(int(env[name]) for name in ('NOTIFY_FD', 'SEATD_FD'))
 
-    prepare_wayland(runtime, 'wayland')
-    remove_owned(authority, stat.S_ISREG)
-    public_path = X11 / f'X{number}'
-    remove_owned(public_path, stat.S_ISSOCK)
-    with contextlib.ExitStack() as stack:
-        # Bind, don't probe, the abstract listener. If another process still
-        # owns it, fail startup before notifying Dinit.
-        abstract_fd = bind(stack, '\0' + str(public_path))
-        setup_fd = bind(stack, '\0' + str(X11 / f'X{setup}'))
-        public = stack.enter_context(socket.socket(socket.AF_UNIX, socket.SOCK_STREAM))
-        public.bind(str(public_path))
-        stack.callback(unlink_created, public_path, public_path.lstat())
-        public.listen(socket.SOMAXCONN)
-        os.set_inheritable(public.fileno(), True)
-        fd = os.open(authority, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
-        stack.callback(unlink_created, authority, os.fstat(fd))
-        with os.fdopen(fd, 'wb') as file:
-            file.writelines(authority_records((number, setup)))
-        os.execve(KWIN, [KWIN, '--drm', '--libseat', '--socket', wayland, '--xwayland',
-                         '--xwayland-fd', str(public.fileno()), '--xwayland-fd', abstract_fd,
-                         '--xwayland-display', display, '--xwayland-initfd', setup_fd,
-                         '--xwayland-init-display', f':{setup}', '--xwayland-xauthority', str(authority)], env)
+    child = None
+    stop_signal = None
+
+    def stop(signum, _frame):
+        nonlocal stop_signal
+        stop_signal = signum
+        if child is not None:
+            child.send_signal(signum)
+
+    # Dinit signals the service group. Stay alive to reap KWin and clean up,
+    # including when a stop arrives during startup.
+    for signum in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
+        signal.signal(signum, stop)
+
+    with contextlib.ExitStack() as cleanup:
+        setup = int(sp.check_output([XDISPLAY, 'reserve', '--pid', str(os.getpid())]))
+        cleanup.callback(sp.run, [XDISPLAY, 'release', f':{setup}'], check=False)
+        if stop_signal is not None:
+            return 128 + stop_signal
+
+        prepare_wayland(runtime, wayland)
+        remove_owned(authority, stat.S_ISREG)
+        public_path = X11 / f'X{number}'
+        remove_owned(public_path, stat.S_ISSOCK)
+        with contextlib.ExitStack() as listeners:
+            # Binding the abstract name detects a surviving public listener.
+            abstract_fd = bind(listeners, '\0' + str(public_path))
+            setup_fd = bind(listeners, '\0' + str(X11 / f'X{setup}'))
+            public = listeners.enter_context(socket.socket(socket.AF_UNIX, socket.SOCK_STREAM))
+            public.bind(str(public_path))
+            cleanup.callback(unlink_created, public_path, public_path.lstat())
+            public.listen(socket.SOMAXCONN)
+            fd = os.open(authority, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+            cleanup.callback(unlink_created, authority, os.fstat(fd))
+            with os.fdopen(fd, 'wb') as file:
+                file.writelines(authority_records((number, setup)))
+
+            if stop_signal is not None:
+                return 128 + stop_signal
+            child = sp.Popen([KWIN, '--drm', '--libseat', '--socket', wayland, '--xwayland',
+                              '--xwayland-fd', str(public.fileno()), '--xwayland-fd', str(abstract_fd),
+                              '--xwayland-display', display, '--xwayland-initfd', str(setup_fd),
+                              '--xwayland-init-display', f':{setup}', '--xwayland-xauthority', str(authority)],
+                             env=env, pass_fds=(*inherited, public.fileno(), abstract_fd, setup_fd))
+        # Only KWin keeps the seat stream, the readiness pipe and the listeners.
+        for fd in inherited:
+            os.close(fd)
+        if stop_signal is not None:
+            child.send_signal(stop_signal)
+        status = child.wait()
+        return status if status >= 0 else 128 - status
 
 
 if __name__ == '__main__':
     try:
-        launch()
-    except (OSError, ValueError, KeyError) as error:
+        sys.exit(launch())
+    except (OSError, ValueError, KeyError, sp.CalledProcessError) as error:
         sys.exit(f'launch-kwin: {error}')

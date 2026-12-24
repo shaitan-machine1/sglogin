@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 set -euo pipefail
 desktop=plasma
-entry=/usr/share/dinit.d/ssm/$desktop
-source "$entry/session-environment"
+helpers=/usr/libexec/ssm
+source "$helpers/session-environment"
 session_validate_runtime
 # Also account for KSMServer's temporary socket beside its public endpoint.
 session_check_socket_paths dinitctl bus wayland ksmserver.sock iXXXXXX/s
@@ -18,8 +18,8 @@ export WAYLAND_DISPLAY="$runtime/wayland" DBUS_SESSION_BUS_ADDRESS="unix:path=$r
 export XAUTHORITY="$runtime/Xauthority" SESSION_MANAGER="unix/$host:$runtime/ksmserver.sock"
 export ICEAUTHORITY="$runtime/ICEauthority"
 
-display=$("$entry/reserve-xdisplay" paired "$$")
+display=$("$helpers/xdisplay" reserve --pid "$$")
 export DISPLAY=":$display" XWAYLAND_DISPLAY=":$display"
-on_exit=$entry/on-exit
+on_exit=$helpers/$desktop/on-exit
 trap '"$on_exit" || :' EXIT
-session_exec "$entry/run-session" "$desktop"
+session_exec "$helpers/run-session" "$desktop"

@@ -2,4 +2,4 @@
 Type=Application
 Name=Plasma (SSM)
 Comment=Plasma Wayland session supervised by Dinit
-Exec=/usr/share/dinit.d/ssm/plasma/run
+Exec=/usr/libexec/ssm/plasma/run

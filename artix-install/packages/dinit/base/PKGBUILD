@@ -1,8 +1,8 @@
 # Derived from Artix's dinit 0.23.0-1 recipe (338387c477b98fb759f718adfefed497ea29452d).
 pkgbase=dinit
-pkgname=(dinit dinit-base)
+pkgname=(dinit dinit-session-scope)
 pkgver=0.23.0
-pkgrel=2
+pkgrel=3
 pkgdesc='Service monitoring/init system with native login session scope'
 arch=(x86_64)
 url='https://github.com/shaitan-machine1/dinit'
@@ -32,10 +32,10 @@ _licenses() {
     -t "$pkgdir/usr/share/licenses/$pkgname/"
 }
 
-package_dinit-base() {
-  pkgdesc='Service monitoring/init system -- base package with native login session scope'
+package_dinit-session-scope() {
+  pkgdesc='Dinit manager and client with native login session scope'
   depends=(glibc libcap libgcc libstdc++)
-  provides=('dinit-session-scope=1')
+  provides=("dinit-base=$pkgver-$pkgrel")
   install=dinit.install
   make -C dinit DESTDIR="$pkgdir/" SBINDIR=/usr/bin BUILD_SHUTDOWN=no install
   _licenses
@@ -43,7 +43,7 @@ package_dinit-base() {
 
 package_dinit() {
   pkgdesc='Service monitoring/init system -- init package'
-  depends=("dinit-base=$pkgver-$pkgrel" dinit-rc libgcc libstdc++ glibc sh)
+  depends=("dinit-session-scope=$pkgver-$pkgrel" dinit-rc libgcc libstdc++ glibc sh)
   provides=(svc-manager)
   conflicts=(svc-manager)
   make -C dinit DESTDIR="$pkgdir/" SBINDIR=/usr/bin BUILD_SHUTDOWN=yes install

@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 set -euo pipefail
 desktop=niri
-entry=/usr/share/dinit.d/ssm/$desktop
-source "$entry/session-environment"
+helpers=/usr/libexec/ssm
+source "$helpers/session-environment"
 session_validate_runtime
 session_check_socket_paths dinitctl bus wayland niri.sock
 
@@ -11,8 +11,8 @@ export XDG_CURRENT_DESKTOP=niri XDG_SESSION_DESKTOP=niri XDG_SESSION_TYPE=waylan
 export WAYLAND_DISPLAY="$runtime/wayland" NIRI_SOCKET="$runtime/niri.sock"
 export DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime/bus"
 
-display=$("$entry/reserve-xdisplay" single "$$")
+display=$("$helpers/xdisplay" reserve --pid "$$")
 export DISPLAY=":$display" XWAYLAND_DISPLAY=":$display"
-on_exit=$entry/on-exit
+on_exit=$helpers/$desktop/on-exit
 trap '"$on_exit" || :' EXIT
-session_exec "$entry/run-session" "$desktop"
+session_exec "$helpers/run-session" "$desktop"

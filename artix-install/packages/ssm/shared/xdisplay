@@ -1,18 +1,65 @@
 #!/usr/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
-# Helpers for X11 reservation and cleanup.
-xdisplay_number() {
-    [[ ${DISPLAY-} =~ ^:(99|10[0-9]|11[0-9]|120)$ ]] || fail 'invalid reserved X11 display'
-    printf '%s\n' "${DISPLAY#:}"
-}
+set -euo pipefail
+export LC_ALL=C
+fail() { printf 'xdisplay: %s\n' "$*" >&2; exit 1; }
 
-xlock_available() {
+available() {
     local n=$1 socket=/tmp/.X11-unix/X$1 rc
     [[ ! -e $socket && ! -L $socket ]] || return 1
-    if grep -Eq "[[:space:]]@/tmp/\\.X11-unix/X$n$" /proc/net/unix; then
+    if grep -Eq "[[:space:]]@?/tmp/\\.X11-unix/X$n$" /proc/net/unix; then
         return 1
     else
         rc=$?
-        [[ $rc == 1 ]] || fail 'cannot inspect local abstract sockets'
+        [[ $rc == 1 ]] || fail 'cannot inspect local X11 listeners'
     fi
 }
+
+reserve() {
+    local pid=$1 temp lock owned= n
+    temp=$(mktemp -- /tmp/.sglogin-xlock.XXXXXXXX)
+    rollback() {
+        if [[ -n $owned && ! -L $owned && $owned -ef $temp ]]; then
+            rm -- "$owned"
+        fi
+        rm -f -- "$temp"
+    }
+    trap rollback EXIT
+    trap 'exit 1' HUP INT TERM
+    printf '%10d\n' "$pid" > "$temp"
+    chmod 0444 -- "$temp"
+    for ((n=99; n<=120; ++n)); do
+        lock=/tmp/.X$n-lock
+        # Record the candidate before ln so the trap can undo an interrupted claim.
+        owned=$lock
+        ln -T -- "$temp" "$lock" 2>/dev/null || continue
+        # An X11 listener can exist without a lockfile.
+        if available "$n"; then
+            printf '%s\n' "$n"
+            owned=
+            exit 0
+        fi
+        [[ -L $lock || ! $lock -ef $temp ]] || rm -- "$lock"
+    done
+    fail 'no free X11 reservation in :99 through :120; inspect stale locks and listeners before removing any lock'
+}
+
+release() {
+    local n=${1#:} attempt
+    for ((attempt=0; attempt<20; ++attempt)); do
+        if available "$n"; then
+            rm -f -- "/tmp/.X$n-lock"
+            return
+        fi
+        sleep 0.1
+    done
+    fail "retaining /tmp/.X$n-lock: an X11 socket still exists"
+}
+
+if [[ $# == 3 && $1 == reserve && $2 == --pid && $3 =~ ^[1-9][0-9]{0,9}$ ]]; then
+    reserve "$3"
+elif [[ $# == 2 && $1 == release && $2 =~ ^:(99|10[0-9]|11[0-9]|120)$ ]]; then
+    release "$2"
+else
+    fail 'usage: xdisplay reserve --pid PID | xdisplay release :DISPLAY'
+fi
