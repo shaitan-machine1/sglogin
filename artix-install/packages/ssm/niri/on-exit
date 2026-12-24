@@ -1,0 +1,16 @@
+#!/usr/bin/bash
+# SPDX-License-Identifier: GPL-3.0-only
+set -euo pipefail
+export LC_ALL=C
+fail() { printf 'xdisplay: %s\n' "$*" >&2; exit 1; }
+[[ $# == 0 ]] || fail 'invalid exit hook invocation'
+source /usr/share/dinit.d/ssm/niri/xdisplay
+n=$(xdisplay_number)
+
+# Satellite may leave a listener behind. Keep the lock if it does.
+for ((attempt=0; attempt<20; ++attempt)); do
+    xlock_available "$n" && break
+    sleep 0.1
+done
+xlock_available "$n" || fail "retaining /tmp/.X$n-lock: an X11 listener still exists"
+rm -f -- "/tmp/.X$n-lock"

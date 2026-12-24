@@ -1,0 +1,9 @@
+#!/usr/bin/bash
+# SPDX-License-Identifier: GPL-3.0-only
+set -euo pipefail
+export LC_ALL=C
+fail() { printf 'xdisplay: %s\n' "$*" >&2; exit 1; }
+[[ $# == 0 ]] || fail 'invalid exit hook invocation'
+source /usr/share/dinit.d/ssm/plasma/xdisplay
+n=$(xdisplay_number)
+rm -f -- "/tmp/.X$((n + 100))-lock" "/tmp/.X$n-lock"

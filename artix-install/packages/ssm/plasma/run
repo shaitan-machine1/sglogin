@@ -18,6 +18,8 @@ export WAYLAND_DISPLAY="$runtime/wayland" DBUS_SESSION_BUS_ADDRESS="unix:path=$r
 export XAUTHORITY="$runtime/Xauthority" SESSION_MANAGER="unix/$host:$runtime/ksmserver.sock"
 export ICEAUTHORITY="$runtime/ICEauthority"
 
-source "$entry/reserve-xdisplay"
-xlock_setup paired
-source "$entry/run-session" "$desktop"
+display=$("$entry/reserve-xdisplay" paired "$$")
+export DISPLAY=":$display" XWAYLAND_DISPLAY=":$display"
+on_exit=$entry/on-exit
+trap '"$on_exit" || :' EXIT
+session_exec "$entry/run-session" "$desktop"

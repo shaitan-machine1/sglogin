@@ -89,7 +89,6 @@ def audio_probe():
 
 def prepare(root, args):
     shutil.copytree(args.stage / 'usr/share/dinit.d/ssm', root / 'ssm')
-    shutil.copytree(args.stage / 'usr/share/dinit/session', root / 'hooks')
     config = root / 'config'
     (config / 'niri').mkdir(parents=True)
     (config / 'niri/config.kdl').write_text(f'''hotkey-overlay {{ skip-at-startup; }}
@@ -148,10 +147,9 @@ export WAYLAND_DEBUG=client
 exec {shlex.quote(str(args.noctalia / 'usr/bin/noctalia'))} >> "$SESSION_RUNTIME_DIR/noctalia.log" 2>&1
 ''')
     shell.chmod(0o755)
-    for file in [*(root / 'ssm/niri').rglob('*'), root / 'hooks/niri/on-exit']:
+    for file in (root / 'ssm/niri').rglob('*'):
         if file.is_file():
             text = file.read_text().replace('/usr/share/dinit.d/ssm', str(root / 'ssm'))
-            text = text.replace('/usr/share/dinit/session', str(root / 'hooks'))
             text = re.sub(r'/usr/bin/(dinit|dinitctl)\b', lambda m: str(args.dinit / m[1]), text)
             file.write_text(text.replace('/usr/bin/without-seat', str(args.without_seat))
                             .replace('/usr/bin/with-device', str(args.with_device))

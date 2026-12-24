@@ -34,9 +34,9 @@ its saved selections **offline** with the same service directory order:
 ```sh
 desktop=niri                           # or plasma
 common=/usr/share/dinit.d/ssm
-entry="$common/$desktop"
+services="$common/$desktop/services"
 user="${XDG_CONFIG_HOME:-$HOME/.config}/dinit.d/ssm/$desktop"
-dinitctl --user --offline --services-dir "$entry" --services-dir "$entry/boot.d" \
+dinitctl --user --offline --services-dir "$services" --services-dir "$services/boot.d" \
   --services-dir "$common" --services-dir "$user" enable pipewire-session
 ```
 
@@ -81,9 +81,9 @@ XDG autostart, saved-session restoration, or systemd scopes.
 
 Plasma reserves a public X11 display and a paired setup display. KWin receives
 both listeners and matching cookies using its existing FD options. Reservations
-survive compositor restarts. On exit the Dinit hook releases only the locks
-with the recorded identity, not listeners or the runtime. Niri keeps its lock
-if a listener still exists after a brief wait. A killed Dinit cannot run its
+survive compositor restarts. The exit hook removes lockfiles for the session's
+`DISPLAY` without checking their identity. It does not remove listeners or the
+runtime. Niri keeps its lock if a listener still exists after a brief wait. A killed Dinit cannot run its
 hook. Later logins skip occupied numbers; a surviving listener may also
 prevent same-login KWin restart. If `:99`–`:120` is exhausted, inspect lock
 ownership and filesystem and abstract listeners before manual removal.

@@ -23,3 +23,11 @@ session_check_socket_paths() {
         (( ${#path} < 108 )) || fail "Unix socket path too long: $path"
     done
 }
+
+session_exec() {
+    # Keep the EXIT hook on a failed exec and preserve the exec error status.
+    shopt -s execfail
+    set +e
+    exec "$@"
+    exit "$?"
+}

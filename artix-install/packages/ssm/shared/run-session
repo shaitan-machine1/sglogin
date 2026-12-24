@@ -1,9 +1,18 @@
 #!/usr/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
-# Sourced with the desktop name so its rollback trap survives a failed launch.
-desktop=$1
+# Exec'd by the desktop launcher after reserving its X11 display.
+set -euo pipefail
+desktop=${1-}
+[[ $# == 1 && $desktop =~ ^[a-z][a-z0-9-]*$ ]] || { printf '%s\n' 'usage: run-session DESKTOP' >&2; exit 2; }
 common=/usr/share/dinit.d/ssm
 entry=$common/$desktop
+on_exit=$entry/on-exit
+trap '"$on_exit" || :' EXIT
+
+services=$entry/services
+source "$entry/session-environment"
+runtime=${SESSION_RUNTIME_DIR:?}
+config=${XDG_CONFIG_HOME:-${HOME:?}/.config}
 user=$config/dinit.d/ssm/$desktop
 
 session_check_socket_paths pipewire-0 pipewire-0-manager pulse/native
@@ -12,18 +21,18 @@ mkdir -m 0700 -- "$PULSE_RUNTIME_PATH" || fail 'cannot create login-local Pulse 
 
 # Keep the temporary-file trap and glob settings local to setup.
 (
-    [[ -f $entry/desktop-boot ]] || fail 'missing desktop-boot'
+    [[ -f $services/desktop-boot ]] || fail 'missing desktop-boot'
     mkdir -p -- "$user/boot.d"
     if [[ ! -e $user/boot && ! -L $user/boot ]]; then
         stage=$(mktemp -- "$user/.boot.XXXXXXXX")
         trap 'rm -f -- "$stage"' EXIT
-        cp -- "$entry/user-boot" "$stage"
+        cp -- "$services/user-boot" "$stage"
         ln -T -- "$stage" "$user/boot" || [[ -f $user/boot ]] || fail 'cannot initialize user boot'
     fi
     [[ -f $user/boot && -r $user/boot ]] || fail 'user boot must be a readable service definition'
     shopt -s nullglob
     declare -A seen=()
-    for dir in "$entry" "$entry/boot.d" "$common" "$user"; do
+    for dir in "$services" "$services/boot.d" "$common" "$user"; do
         for file in "$dir"/*; do
             [[ ! -d $file || -L $file ]] || continue
             name=${file##*/}
@@ -34,11 +43,6 @@ mkdir -m 0700 -- "$PULSE_RUNTIME_PATH" || fail 'cannot create login-local Pulse 
     ln -sT -- "$entry/end-session" "$runtime/end-session" || fail 'cannot install login-local end-session'
 )
 
-# Bash can exit without running EXIT on exec failure under errexit, even
-# with execfail. Return from the failed exec and exit explicitly instead.
-shopt -s execfail
-set +e
-exec /usr/bin/dinit --session --on-exit "/usr/share/dinit/session/$desktop/on-exit" \
-    --services-dir "$entry" --services-dir "$entry/boot.d" \
+session_exec /usr/bin/dinit --session --on-exit "$on_exit" \
+    --services-dir "$services" --services-dir "$services/boot.d" \
     --services-dir "$common" --services-dir "$user" desktop-boot
-exit "$?"

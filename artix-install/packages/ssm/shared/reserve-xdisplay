@@ -1,92 +1,50 @@
 #!/usr/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
-# Sourced by the desktop launchers and the session exit hook. Never sweep stale locks.
-xlock_setup() {
-    local mode=$1 reservation
-    reservation=$(xlock_reserve "$mode")
-    read -r SGLOGIN_XLOCK_DISPLAY SGLOGIN_XLOCK_TOKEN <<< "$reservation"
-    export SGLOGIN_XLOCK_DISPLAY SGLOGIN_XLOCK_TOKEN SGLOGIN_XLOCK_PID=$$ SGLOGIN_XLOCK_MODE="$mode"
-    export DISPLAY=":$SGLOGIN_XLOCK_DISPLAY" XWAYLAND_DISPLAY=":$SGLOGIN_XLOCK_DISPLAY"
-    trap 'xlock_release "$SGLOGIN_XLOCK_MODE" rollback || :' EXIT
-}
-xlock_available() {
-    local n=$1 socket=/tmp/.X11-unix/X$1 rc
-    [[ ! -e $socket && ! -L $socket ]] || return 1
-    if grep -Eq "[[:space:]]@/tmp/\\.X11-unix/X$n$" /proc/net/unix; then
-        return 1
-    else
-        rc=$?
-        [[ $rc == 1 ]] || fail 'cannot inspect local abstract sockets'
-    fi
-}
+set -euo pipefail
+export LC_ALL=C
+fail() { printf 'xdisplay: %s\n' "$*" >&2; exit 1; }
+mode=${1-}
+pid=${2-}
+[[ $# == 2 && ( $mode == single || $mode == paired ) && $pid =~ ^[1-9][0-9]*$ ]] \
+    || fail 'expected single or paired reservation mode and launcher PID'
+source "${0%/*}/xdisplay"
 
-xlock_remove() {
-    local n=$1 lock=/tmp/.X$1-lock line
-    printf -v line '%10d' "$SGLOGIN_XLOCK_PID"
-    [[ -f $lock && ! -L $lock && $(<"$lock") == "$line" &&
-       $(stat -c '%d:%i:%u:%a:%s' -- "$lock") == "$SGLOGIN_XLOCK_TOKEN" ]] || return 1
-    rm -- "$lock"
+temp=$(mktemp -- /tmp/.sglogin-xlock.XXXXXXXX)
+owned= paired=
+remove_temporary_link() {
+    [[ -n $1 && ! -L $1 && $1 -ef $temp ]] || return 0
+    rm -- "$1"
 }
-
-xlock_release() {
-    local mode=$1 n=${SGLOGIN_XLOCK_DISPLAY-} rc=0 attempt
-    [[ ( $mode == single || $mode == paired ) && $n =~ ^(99|10[0-9]|11[0-9]|120)$ &&
-       ${SGLOGIN_XLOCK_PID-} =~ ^[1-9][0-9]*$ && ${SGLOGIN_XLOCK_TOKEN-} =~ ^[0-9]+:[0-9]+:$EUID:444:11$ ]] \
-        || fail 'invalid X11 reservation identity'
-    if [[ $mode == single && ${2-} != rollback ]]; then
-        # Satellite may still have a descendant with a listener. Keep the
-        # reservation instead of lending that display to another login.
-        for ((attempt=0; attempt<20; ++attempt)); do
-            xlock_available "$n" && break
-            sleep 0.1
-        done
-        xlock_available "$n" || fail "retaining /tmp/.X$n-lock: an X11 listener still exists"
-    elif [[ $mode == paired ]]; then
-        xlock_remove "$((n + 100))" || { printf 'xdisplay: setup lock changed or could not be removed\n' >&2; rc=1; }
-    fi
-    xlock_remove "$n" || { printf 'xdisplay: public lock changed or could not be removed\n' >&2; rc=1; }
-    return "$rc"
+rollback() {
+    remove_temporary_link "$owned"
+    remove_temporary_link "$paired"
+    rm -f -- "$temp"
 }
-
-xlock_reserve() (
-    local LC_ALL=C mode=$1 n init temp lock owned= paired= token
-    temp=$(mktemp -- /tmp/.sglogin-xlock.XXXXXXXX)
-    remove_temporary_link() {
-        [[ -n $1 && ! -L $1 && $1 -ef $temp ]] || return 0
-        rm -- "$1"
-    }
-    rollback() {
-        remove_temporary_link "$owned"
-        remove_temporary_link "$paired"
-        rm -f -- "$temp"
-    }
-    trap rollback EXIT
-    printf '%10d\n' "$$" > "$temp"
-    chmod 0444 -- "$temp"
-    token=$(stat -c '%d:%i:%u:%a:%s' -- "$temp")
-    for ((n=99; n<=120; ++n)); do
-        xlock_available "$n" || continue
-        lock=/tmp/.X$n-lock
-        ln -T -- "$temp" "$lock" 2>/dev/null || continue
-        owned=$lock
-        if [[ $mode == paired ]]; then
-            init=$((n + 100))
-            if ! xlock_available "$init" || ! ln -T -- "$temp" "/tmp/.X$init-lock" 2>/dev/null; then
-                remove_temporary_link "$owned"
-                owned=
-                continue
-            fi
-            paired=/tmp/.X$init-lock
-        fi
-        if ! xlock_available "$n" || { [[ $mode == paired ]] && ! xlock_available "$init"; }; then
+trap rollback EXIT
+printf '%10d\n' "$pid" > "$temp"
+chmod 0444 -- "$temp"
+for ((n=99; n<=120; ++n)); do
+    lock=/tmp/.X$n-lock
+    ln -T -- "$temp" "$lock" 2>/dev/null || continue
+    owned=$lock
+    if [[ $mode == paired ]]; then
+        init=$((n + 100))
+        if ! ln -T -- "$temp" "/tmp/.X$init-lock" 2>/dev/null; then
             remove_temporary_link "$owned"
-            remove_temporary_link "$paired"
-            owned= paired=
+            owned=
             continue
         fi
-        printf '%s %s\n' "$n" "$token"
+        paired=/tmp/.X$init-lock
+    fi
+    # A listener can exist without a lockfile.
+    if ! xlock_available "$n" || { [[ $mode == paired ]] && ! xlock_available "$init"; }; then
+        remove_temporary_link "$owned"
+        remove_temporary_link "$paired"
         owned= paired=
-        exit 0
-    done
-    fail 'no free X11 reservation in :99 through :120; inspect stale locks and listeners before removing any lock'
-)
+        continue
+    fi
+    printf '%s\n' "$n"
+    owned= paired=
+    exit 0
+done
+fail 'no free X11 reservation in :99 through :120; inspect stale locks and listeners before removing any lock'

@@ -15,11 +15,11 @@ _install_entry() {
   for file in "$@"; do
     install -Dm755 "$startdir/$desktop/$file" "$root/$file"
   done
-  install -Dm755 "$startdir/shared/"{end-session,launch-bus} -t "$root/"
-  install -Dm644 "$startdir/shared/"{reserve-xdisplay,run-session,session-environment} -t "$root/"
-  install -Dm755 "$startdir/shared/on-exit" "$pkgdir/usr/share/dinit/session/$desktop/on-exit"
-  install -Dm644 "$startdir/$desktop/"{desktop-boot,user-boot} -t "$root/"
-  install -Dm644 "$startdir/$desktop/boot.d/"* -t "$root/boot.d/"
+  install -Dm755 "$startdir/shared/"{end-session,launch-bus,reserve-xdisplay,run-session} -t "$root/"
+  install -Dm644 "$startdir/shared/"{session-environment,xdisplay} -t "$root/"
+  install -Dm755 "$startdir/$desktop/on-exit" "$root/on-exit"
+  install -Dm644 "$startdir/$desktop/services/"{desktop-boot,user-boot} -t "$root/services/"
+  install -Dm644 "$startdir/$desktop/services/boot.d/"* -t "$root/services/boot.d/"
   install -Dm644 "$startdir/README.md" "$pkgdir/usr/share/doc/$pkgname/README.md"
   install -Dm644 "$startdir/../LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }

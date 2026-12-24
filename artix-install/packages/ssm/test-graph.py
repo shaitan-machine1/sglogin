@@ -37,6 +37,7 @@ def actor(role):
     assert os.environ['PULSE_RUNTIME_PATH'] == str(root / 'pulse')
     assert 'PULSE_SERVER' not in os.environ and 'PIPEWIRE_REMOTE' not in os.environ
     assert 'SEAT_CONTEXTD_AUTHORITY_FD' not in os.environ
+    assert not any(name.startswith('SGLOGIN_XLOCK_') for name in os.environ)
     cookie = os.environ.get('FIXTURE_AUTHORITY_ID')
     if cookie:
         for fd in Path('/proc/self/fd').iterdir():
@@ -220,7 +221,6 @@ class Session:
 
 def stage(source, root, dinit, without):
     shutil.copytree(source / 'usr/share/dinit.d/ssm', root / 'ssm')
-    shutil.copytree(source / 'usr/share/dinit/session', root / 'hooks')
     fake = root / 'executables'
     fake.mkdir()
     actor_cmd = f'{sys.executable} {Path(__file__).resolve()} --actor'
@@ -251,13 +251,12 @@ shift
 exec "$@"
 ''')
     probe.chmod(0o755)
-    for file in [*(root / 'ssm').rglob('*'), *(root / 'hooks').rglob('*')]:
+    for file in (root / 'ssm').rglob('*'):
         if file.is_file():
             text = file.read_text().replace('/usr/share/dinit.d/ssm', str(root / 'ssm'))
             # Probe the entry cwd before the command can change it. Include
             # scripted stop commands and optional services, but not Plasma.
-            text = text.replace('/usr/share/dinit/session', str(root / 'hooks'))
-            relative = file.relative_to(root / ('ssm' if file.is_relative_to(root / 'ssm') else 'hooks'))
+            relative = file.relative_to(root / 'ssm')
             if relative.parts[0] == 'niri' or len(relative.parts) == 1:
                 text = re.sub(r'^(command|stop-command) = ',
                               lambda match: f'{match[0]}{probe} cwd-{file.name}-{match[1]} ',
@@ -313,8 +312,7 @@ def check_graphs(root, dinit, source, without):
            'XDG_DATA_DIRS': str(root / 'data'), 'XDG_CONFIG_DIRS': str(root / 'config-defaults'),
            'DBUS_SYSTEM_BUS_ADDRESS': f'unix:path={root}/nonexistent-system-bus',
            'DESKTOP_STARTUP_ID': 'fixture-startup-id', 'DISPLAY': ':8', 'WAYLAND_DISPLAY': 'stale',
-           'XDG_CURRENT_DESKTOP': 'stale', 'XDG_SESSION_DESKTOP': 'stale',
-           'SGLOGIN_XLOCK_MODE': 'stale', 'HOSTNAME': 'stale'}
+           'XDG_CURRENT_DESKTOP': 'stale', 'XDG_SESSION_DESKTOP': 'stale', 'HOSTNAME': 'stale'}
     manager = sp.Popen([dinit / 'dinit', '--user', '--services-dir', shared, 'user-service'], env=env)
 
     def user_status():
@@ -383,7 +381,19 @@ def check_graphs(root, dinit, source, without):
         assert not lock_b.exists(), b.log.read_text()
         assert list(Path('/tmp').glob('.X*-lock')) == [foreign_lock]
 
-        # Force exec itself to fail after reservation, not a Dinit startup exit.
+        # The desktop entry still owns cleanup if it cannot exec run-session.
+        niri_launcher = root / 'ssm/niri/run-session'
+        mode = stat.S_IMODE(niri_launcher.stat().st_mode)
+        niri_launcher.chmod(0o644)
+        try:
+            failed_handoff = start('niri')
+            assert failed_handoff.proc.wait(timeout=12) == 126, failed_handoff.log.read_text()
+            assert not failed_handoff.socket.exists()
+            assert list(Path('/tmp').glob('.X*-lock')) == [foreign_lock]
+        finally:
+            niri_launcher.chmod(mode)
+
+        # Once exec'd, run-session owns cleanup until it execs Dinit.
         run_session = root / 'ssm/plasma/run-session'
         original = run_session.read_text()
         run_session.write_text(original.replace(str(root / 'executables/dinit'), str(root / 'not-installed')))
@@ -428,7 +438,8 @@ def check_graphs(root, dinit, source, without):
         p.ctl('signal', 'KILL', 'ksmserver')
         wait_for(lambda: len(ksm_starts.read_text().splitlines()) > count and p.ready(), 'KSMServer crash recovery')
         p.end()
-        offline_dirs = (root / 'ssm/plasma', root / 'ssm/plasma/boot.d', root / 'ssm', user.parent / 'plasma')
+        services = root / 'ssm/plasma/services'
+        offline_dirs = (services, services / 'boot.d', root / 'ssm', user.parent / 'plasma')
         offline = [dinit / 'dinitctl', '--user', '--offline']
         for directory in offline_dirs:
             offline.extend(['--services-dir', directory])
