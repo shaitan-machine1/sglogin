@@ -1,5 +1,4 @@
 #!/usr/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
 desktop=plasma
-core_services=(private-bus kwin ksmserver ksmserver-ready plasmashell desktop-ready plasma-polkit plasma-powerdevil)
 source /usr/share/dinit.d/ssm/plasma/run-session

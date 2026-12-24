@@ -37,9 +37,6 @@ user=$config/dinit.d/ssm/$desktop
         (( ${#path} < 108 )) || fail "Unix socket path too long: $path"
     done
     [[ -f $entry/desktop-boot ]] || fail 'missing desktop-boot'
-    for name in "${core_services[@]}"; do
-        [[ -f $entry/boot.d/$name ]] || fail "missing core service $name"
-    done
     mkdir -p -- "$user/boot.d"
     if [[ ! -e $user/boot && ! -L $user/boot ]]; then
         stage=$(mktemp -- "$user/.boot.XXXXXXXX")
