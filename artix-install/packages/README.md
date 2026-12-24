@@ -35,7 +35,10 @@ For installation, service commands, and rollback, see the [Artix installation gu
 | `dinit/user/service-manager` | `dinit-user-service-manager`; pair with stock Artix `dbus-dinit-user` and optional stock audio services |
 | `niri`, `kwin`, `plasma-workspace` | Pinned `niri-sglogin`, `kwin-sglogin`, and `plasma-workspace-sglogin` builds; ordinary launches and opt-in supervised modes |
 | `noctalia` | Stable Artix recipe pinned to the fork with IPC beside the Wayland socket; retains the ordinary `noctalia` package and CLI |
-| `ssm` | `ssm` (shared helpers), `niri-ssm`, `plasma-ssm`, and separately selectable `noctalia-ssm-srv` and `pipewire-ssm-srv` |
+| `ssm/ssm-package` | `ssm` (shared helpers) |
+| `ssm/niri` | `niri-ssm` |
+| `ssm/plasma` | `plasma-ssm` |
+| `ssm/session-services` | `noctalia-ssm-srv` and `pipewire-ssm-srv` (independently installable) |
 
 Build the three `multiseatd` outputs from the same recipe revision. The
 FD-backed `OpenService` API and the provider control protocol changed together.

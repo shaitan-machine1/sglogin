@@ -1,0 +1,21 @@
+pkgname=plasma-ssm
+pkgver=0.1.0
+pkgrel=10
+pkgdesc='Dinit-supervised Plasma login with a private session bus, XSMP and authenticated Xwayland'
+arch=(any)
+url='https://github.com/shaitan-machine1/sglogin'
+license=(GPL-3.0-only)
+depends=('ssm=0.1.0-10' kded 'kwin-sglogin>=6.8.3-2' plasma-desktop
+         'plasma-workspace-sglogin>=6.8.3-3' polkit-kde-agent powerdevil python
+         'seat-contextd>=0.1.0-14' seat-deviced xorg-xwayland)
+optdepends=('xdg-desktop-portal-kde: enables Plasma portal activation alongside the portal frontend')
+
+package() {
+  local helpers="$pkgdir/usr/libexec/ssm/plasma"
+  local services="$pkgdir/usr/share/dinit.d/session/plasma"
+  install -Dm644 "$startdir/plasma-ssm.desktop" -t "$pkgdir/usr/share/wayland-sessions/"
+  install -Dm755 "$startdir/"{run,on-exit,launch-kwin,launch-ksmserver,wait-for-bus-name} -t "$helpers/"
+  install -Dm644 "$startdir/services/"{desktop-boot,user-boot} -t "$services/"
+  install -Dm644 "$startdir/services/boot.d/"* -t "$services/boot.d/"
+  install -Dm644 "$startdir/../../LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

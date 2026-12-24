@@ -102,9 +102,25 @@ shared runtime; the explicit Wayland, X11 authority and ICE paths do not
 redirect KWin-internal helpers. Inspect the graph and runtime logs (`niri.log`, `kwin.log`, `ksmserver.log`,
 `bus.log`) before the login runtime is removed.
 
-## Isolated smoke tests
+## Building and testing
 
-Stage the five SSM split packages together, without installing them. Use the
+From this directory, build the four recipes as a normal user. For build-only
+validation in a disposable checkout, with Artix packaging tools available:
+
+```sh
+for recipe in ssm-package niri plasma session-services; do
+  (cd "$recipe" && makepkg --cleanbuild --nodeps) || break
+done
+```
+
+`ssm-package/` builds `ssm`, `niri/` and `plasma/` build their respective desktop
+entries, and `session-services/` builds the independently installable
+`noctalia-ssm-srv` and `pipewire-ssm-srv` packages. Both desktop entries pin
+the shared helper version they use.
+
+### Isolated smoke tests
+
+Stage all five SSM packages together, without installing them. Use the
 session-capable Dinit build, Python with D-Bus/GLib bindings, and real seat
 wrappers. The fixture mounts a private `/tmp`; to pass inputs staged there,
 keep them under an explicit direct child directory using `--keep-tmp`.

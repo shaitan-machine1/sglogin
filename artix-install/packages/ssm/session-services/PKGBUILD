@@ -1,0 +1,22 @@
+pkgbase=ssm-optional
+pkgname=(noctalia-ssm-srv pipewire-ssm-srv)
+pkgver=0.1.0
+pkgrel=10
+arch=(any)
+url='https://github.com/shaitan-machine1/sglogin'
+license=(GPL-3.0-only)
+
+package_noctalia-ssm-srv() {
+  pkgdesc='Selectable Noctalia shell service for a Dinit desktop entry'
+  depends=(noctalia 'noctalia-session-runtime=1' logind)
+  install -Dm644 "$startdir/noctalia" -t "$pkgdir/usr/share/dinit.d/session/"
+  install -Dm644 "$startdir/../../LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
+
+package_pipewire-ssm-srv() {
+  pkgdesc='Selectable audio services for a Dinit desktop entry'
+  depends=(pipewire wireplumber pipewire-pulse)
+  install -Dm644 "$startdir/"{pipewire-session,pipewire,wireplumber,pipewire-pulse} \
+    -t "$pkgdir/usr/share/dinit.d/session/"
+  install -Dm644 "$startdir/../../LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

@@ -1,0 +1,16 @@
+pkgname=ssm
+pkgver=0.1.0
+pkgrel=10
+pkgdesc='Shared helpers for Dinit desktop sessions'
+arch=(any)
+url='https://github.com/shaitan-machine1/sglogin'
+license=(GPL-3.0-only)
+depends=(bash coreutils dbus dinit-session-scope grep util-linux)
+
+package() {
+  install -Dm755 "$startdir/"{end-session,launch-bus,run-session,xdisplay} \
+    -t "$pkgdir/usr/libexec/ssm/"
+  install -Dm644 "$startdir/session-environment" -t "$pkgdir/usr/libexec/ssm/"
+  install -Dm644 "$startdir/../README.md" "$pkgdir/usr/share/doc/$pkgname/README.md"
+  install -Dm644 "$startdir/../../LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
