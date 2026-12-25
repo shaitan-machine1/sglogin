@@ -4,8 +4,9 @@ Select **Niri (SSM)** or **Plasma (SSM)** in a seat-aware greetd login with
 running seat services and maintained libseat. Installing an entry does not
 edit PAM, start a system service, or change init.
 
-PAM supplies an absolute, login-owned `SESSION_RUNTIME_DIR` (mode `0700`)
-and a separate shared `XDG_RUNTIME_DIR`. Trusted parent aliases are allowed.
+PAM supplies an absolute, login-owned `SESSION_RUNTIME_DIR` (mode `0700`).
+Trusted parent aliases are allowed. SSM passes through any inherited
+`XDG_RUNTIME_DIR` without validating it.
 Each login runs `dinit --session`, with its control socket, private D-Bus,
 absolute Wayland socket, compositor IPC and logs in `SESSION_RUNTIME_DIR`.
 The per-user manager remains at `$XDG_RUNTIME_DIR/dinitctl`; neither manager

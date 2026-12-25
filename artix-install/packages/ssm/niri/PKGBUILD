@@ -1,11 +1,11 @@
 pkgname=niri-ssm
 pkgver=0.1.0
-pkgrel=10
+pkgrel=11
 pkgdesc='Dinit-supervised Niri login with a private session bus and a reserved Xwayland display'
 arch=(any)
 url='https://github.com/shaitan-machine1/sglogin'
 license=(GPL-3.0-only)
-depends=('ssm=0.1.0-10' 'niri-sglogin>=26.04-4'
+depends=('ssm=0.1.0-11' 'niri-sglogin>=26.04-4'
          'seat-contextd>=0.1.0-14' seat-deviced 'xwayland-satellite>=0.8.3')
 
 package() {

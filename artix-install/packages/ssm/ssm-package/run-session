@@ -10,12 +10,20 @@ trap '"$on_exit" || :' EXIT
 
 common=/usr/share/dinit.d/session
 services=$common/$desktop
-source "$helpers/session-environment"
+fail() { printf '%s-ssm: %s\n' "$desktop" "$*" >&2; exit 1; }
+
 runtime=${SESSION_RUNTIME_DIR:?}
 config=${XDG_CONFIG_HOME:-${HOME:?}/.config}
+[[ $config == /* ]] || fail 'XDG_CONFIG_HOME must be absolute'
 user=$config/dinit.d/ssm/$desktop
 
-session_check_socket_paths pipewire-0 pipewire-0-manager pulse/native
+(
+    LC_ALL=C
+    for socket in pipewire-0 pipewire-0-manager pulse/native; do
+        path=$runtime/$socket
+        (( ${#path} < 108 )) || fail "Unix socket path too long: $path"
+    done
+)
 export PIPEWIRE_RUNTIME_DIR="$runtime" PULSE_RUNTIME_PATH="$runtime/pulse"
 mkdir -m 0700 -- "$PULSE_RUNTIME_PATH" || fail 'cannot create login-local Pulse runtime'
 
@@ -43,6 +51,10 @@ mkdir -m 0700 -- "$PULSE_RUNTIME_PATH" || fail 'cannot create login-local Pulse 
     ln -sT -- "$helpers/end-session" "$runtime/end-session" || fail 'cannot install login-local end-session'
 )
 
-session_exec /usr/bin/dinit --session --on-exit "$on_exit" \
+# Let the EXIT trap run and preserve the status if exec fails.
+shopt -s execfail
+set +e
+exec /usr/bin/dinit --session --on-exit "$on_exit" \
     --services-dir "$services" --services-dir "$services/boot.d" \
     --services-dir "$common" --services-dir "$user" desktop-boot
+exit "$?"

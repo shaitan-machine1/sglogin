@@ -3,9 +3,18 @@
 set -euo pipefail
 desktop=niri
 helpers=/usr/libexec/ssm
-source "$helpers/session-environment"
-session_validate_runtime
-session_check_socket_paths dinitctl bus wayland niri.sock
+fail() { printf '%s-ssm: %s\n' "$desktop" "$*" >&2; exit 1; }
+
+runtime=${SESSION_RUNTIME_DIR-}
+[[ $runtime =~ ^(/[A-Za-z0-9._-]+)+$ && ! $runtime/ =~ /\.\.?/ && -d $runtime && ! -L $runtime ]] \
+    || fail 'expected an absolute SESSION_RUNTIME_DIR with a real directory at its final component'
+(
+    LC_ALL=C
+    for socket in dinitctl bus wayland niri.sock; do
+        path=$runtime/$socket
+        (( ${#path} < 108 )) || fail "Unix socket path too long: $path"
+    done
+)
 
 export XDG_CURRENT_DESKTOP=niri XDG_SESSION_DESKTOP=niri XDG_SESSION_TYPE=wayland
 export WAYLAND_DISPLAY="$runtime/wayland" NIRI_SOCKET="$runtime/niri.sock"
@@ -15,4 +24,8 @@ display=$("$helpers/xdisplay" reserve --pid "$$")
 export DISPLAY=":$display" XWAYLAND_DISPLAY=":$display"
 on_exit=$helpers/$desktop/on-exit
 trap '"$on_exit" || :' EXIT
-session_exec "$helpers/run-session" "$desktop"
+# Let the EXIT trap run and preserve the status if exec fails.
+shopt -s execfail
+set +e
+exec "$helpers/run-session" "$desktop"
+exit "$?"
