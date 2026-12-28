@@ -9,24 +9,28 @@ There currently are no community chats. If you want to discuss anything related 
 See the [Artix Linux installation guide](artix-install/README.md) for a single-seat setup. You can choose s6 or dinit as your user service manager, it doesn't have to match with your init system. It is **mostly** a drop-in replacement for Elogind, see [Logind compatibility](#logind-compatibility)
 
 ## Repo list
+
+**SGLogin core**: works with any desktop that supports Libseat. Core is independent from DESC.
 | Repository | Description |
 | --- | --- |
 | [SGLogin][sglogin] | This overview and [Artix Linux packages](artix-packages/README.md). |
-| [DESC] | A specification/convention made to standartize desktop services, uses Dinit backend
 | [Multiseatd] | Seat manager - [Seat-contextd], [Seat-deviced], [Seat-powerd] |
 | [Sessiond] | Session manager |
 | [Libseat fork][libseat-fork] | C libseat with Multiseatd backend |
 | [Greetd fork][greetd-fork] | Display manager / Greeter with [Seat-contextd] integration |
 | [Logind-compat] | [Elogind]-based compatibility layer |
 
-Reasons for forking repos below are stated in [DESC's README.md][desc]. They don't have and don't need SGLogin integration.
-| [DESC] forks | Description |
+---
+
+**DESC**: an experiment/attempt to standartize desktop session managers.
+| Repository | Description |
 | --- | --- |
-| [Dinit](https://github.com/shaitan-machine1/dinit) | added `--session` scope |
-| [Niri](https://github.com/shaitan-machine1/niri) | added preset Wayland and X11 display |
-| [Noctalia](https://github.com/shaitan-machine1/noctalia) | added support for absolute path `WAYLAND_DISPLAY`
-| [KWin](https://github.com/shaitan-machine1/kwin) | added Libseat support |
-| [Plasma Workspace](https://github.com/shaitan-machine1/plasma-workspace) | added preset KSMServer socket
+| [DESC] | A specification/convention made to standartize desktop services, uses Dinit backend. Reasons for forking other projects are stated here. |
+| [Dinit fork](https://github.com/shaitan-machine1/dinit) | added `--session` scope |
+| [Niri fork](https://github.com/shaitan-machine1/niri) | added preset Wayland and X11 display |
+| [Noctalia fork](https://github.com/shaitan-machine1/noctalia) | added support for absolute path `WAYLAND_DISPLAY`
+| [KWin fork](https://github.com/shaitan-machine1/kwin) | added Libseat support |
+| [Plasma Workspace fork](https://github.com/shaitan-machine1/plasma-workspace) | added preset KSMServer socket
 
 
 # Why does this project exist?

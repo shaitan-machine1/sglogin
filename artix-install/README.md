@@ -1,4 +1,10 @@
-# Install SGLogin on Artix Linux
+# Artix Linux installation
+
+There is SGLogin core and DESC desktops. Core can be used by power users, who know what they are doing.
+
+DESC is primarily intended for developers who might want to use that in their DE, and want to try this out and see how it works. Not recommended for normal or even power users.
+
+# 1. Install SGLogin core on Artix Linux
 
 This guide configures a single seat on an existing Artix system running **s6** or **dinit**.
 
@@ -10,15 +16,6 @@ Log out of your desktop and see your greeter.
 
 Switch to VT 1-6, outside of 7-12. Let's say you pick VT2.
 
-If you use system services that depend on elogind, I recommend temporarily disabling them to avoid problems with your init system services.
-
-You will need internet connection, so if you use network manager, I suggest to temporarily disable its service and use something that doesn't depend on Elogind, for example Connman. After installation, you can uninstall connman and bring back network manager:
-
-```sh
-sudo pacman -S connman connman-<your-init>
-# then enable and start connman service
-```
-
 Disable services of `Turnstile`, `Userspawn`, `Seatd`, `Elogind`, and your greeter/display manager(like `SDDM`/`Greetd`). After that check if your greeter is indeed **not** running(usually on VT7).
 
 Then install:
@@ -26,7 +23,11 @@ Then install:
 sudo pacman -S --needed base-devel git
 ```
 
-# 2. Installation
+## 2. Installation
+
+**VERY IMPORTANT for s6**. If you have services that depend on Elogind(e.g. Network manager), your boot DB will break. It will be fixed after you enable services at step 3. **DON'T reboot until that**, because you will have something like a bootloop.
+
+---
 
 Go into your preferred directory, clone the repo, build and install the packages:
 ```sh
@@ -35,11 +36,11 @@ cd sglogin
 ./artix-install/install.sh
 ```
 
-This script detects if your PID1 is dinit or s6-svscan, and will build and install corresponding service packages.
+This script detects if your PID1 is dinit or s6-svscan. It will ask you to confirm if it's correct, then build and install corresponding service packages.
 
-It will ask you to confirm if init system is correct,what service manager you want as your user service manager, and whether you want to also install pipewire into it.
+As for user service manager, there is only `dinit --user`, the script will ask you to confirm that.
 
-Script builds everything, and only after that shows you pacman package transaction. It will have conflicts, pacman will ask you to uninstall it:
+The script doesn't silently install the packages, it build them, and shows you the pacman transaction where you confirm it. It will ask you to uninstall these packages, because of these conflicts:
 - `logind-compat` conflicts with `elogind`(same for `elogind-<init>`)
 - `libseat` conflicts with `seatd`
 - `greetd-multiseatd` conflicts with `greetd` (same for `greetd-<init>`).
@@ -62,15 +63,7 @@ This is needed because artix's PAM stack doesn't know about `sessiond`. If it'll
 
 ## 3. Enable system services
 
-### s6-frontend
-
-SGLogin ships s6-frontend patch and `--user` flag configuration, because:
-- s6-frontend only supports XDG variables in its config, not $HOME path. A patch fixes that.
-- Artix does not ship config for `--user` flag.
-
----
-
-You now should have these system services:
+You will have these system services:
 - `greetd-seat0`
 - `logind-compat` - `Logind` compatibility daemon
 - `sessiond` - Session manager and user service manager spawner, like `Turnstile`
@@ -89,18 +82,15 @@ sudo dinitctl enable sessiond
 sudo dinitctl enable logind-compat
 sudo dinitctl enable greetd-seat0
 ```
-Dinit will pull up everything else.
 
-For s6, it probably is this:
+For s6, this should enable your services and **fix the DB**. If this didn't work, and you entered elogind startup bootloop, please open an issue.
 ```sh
-sudo s6 -p set enable sessiond logind-compat greetd-seat0
+sudo s6 -p set enable sessiond sessiond logind-compat greetd-seat0
 sudo s6 set commit
 sudo s6 set apply
 ```
 
-I have no idea what to do with s6 if anything goes wrong. I hope you know what you're doing.
-
-Greeter should be visible at this point. Now return back to VT2 and reboot your PC, because Elogind is already running, because of its D-Bus activation.
+Greeter should be visible at this point. Now return back to VT2 and reboot your PC. All your services need a newly installed Logind and libelogind, I have no idea what you are running, so it's easier to just reboot your PC to have all the services freshly started.
 
 ## 4. Enable user services
 
@@ -111,14 +101,6 @@ With dinit, you have the same commands as if you have Turnstile or Userspawn. He
 dinitctl --user list
 dinitctl --user status pipewire
 dinitctl --user enable pipewire
-```
-
-For s6, use:
-```sh
-s6 --user live status
-s6 --user set enable pipewire
-s6 --user set commit
-s6 --user set apply
 ```
 
 You should have your audio working by now.
@@ -135,3 +117,8 @@ sudo ./artix-install/pam.sh disable
 ```
 
 Then run `uninstall.sh` that accepts a file with packages. It should work, but if it doesn't, manually uninstall packages listed in `sglogin-packages-list`.
+
+
+# 2. Install DESC on Artix Linux
+
+I'll add it later
