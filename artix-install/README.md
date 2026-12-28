@@ -85,9 +85,21 @@ sudo dinitctl enable greetd-seat0
 
 For s6, this should enable your services and **fix the DB**. If this didn't work, and you entered elogind startup bootloop, please open an issue.
 ```sh
-sudo s6 -p set enable sessiond sessiond logind-compat greetd-seat0
+sudo s6 set enable -p sessiond logind-compat greetd-seat0
 sudo s6 set commit
 sudo s6 set apply
+```
+
+Write these one by one to check if s6 DB is ok:
+```sh
+# Should print nothing
+s6-rc-db -c /etc/s6/rc/compiled check
+
+# Should print "logind-compat"
+s6-rc-db -c /etc/s6/rc/compiled contents logind
+
+# Should print error: "elogind is not a valid identifier"
+s6-rc-db -c /etc/s6/rc/compiled contents elogind
 ```
 
 Greeter should be visible at this point. Now return back to VT2 and reboot your PC. All your services need a newly installed Logind and libelogind, I have no idea what you are running, so it's easier to just reboot your PC to have all the services freshly started.

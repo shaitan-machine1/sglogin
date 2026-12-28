@@ -27,9 +27,6 @@ For installation, service commands, and rollback, see the [Artix installation gu
 | `greetd` | `greetd-multiseatd`, based on upstream greetd with native context integration |
 | `logind-compat` | Scoped login1 daemon, `loginctl` (power and locking), and the Artix-compatible SDK and NSS module |
 | `s6/system-services` | `sglogin-seat-group-s6`, `sessiond-s6`, `seat-contextd-s6`, `seat-deviced-s6`, `seat-powerd-s6`, `logind-compat-s6`, and optional `greetd-seat0-s6` and `greetd-seat1-s6` |
-| `s6/user/service-manager` | `s6-user-service-manager` |
-| `s6/user/services/{dbus,pipewire}` | `dbus-s6-user`, `pipewire-s6-user` (PipeWire, PulseAudio compatibility and WirePlumber) |
-| `s6/frontend` | `sglogin-s6-frontend`, a drop-in package with the user configuration patch |
 | `dinit/base` | `dinit-session-scope` (session-capable manager and client; provides `dinit-base`); `dinit` (optional init-specific binaries and hooks) |
 | `dinit/system-services` | `sglogin-seat-group-dinit`, `sessiond-dinit`, `seat-contextd-dinit`, `seat-deviced-dinit`, `seat-powerd-dinit`, `logind-compat-dinit`, and optional `greetd-seat0-dinit` and `greetd-seat1-dinit` |
 | `dinit/user/service-manager` | `dinit-user-service-manager`; pair with stock Artix `dbus-dinit-user` and optional stock audio services |
@@ -65,13 +62,11 @@ NSS file does not enable it in `nsswitch.conf`. Keep Artix `base` installed.
 
 ## System startup
 
-Install the system service packages for the active init, not both sets. Choose
-exactly one `user-service-manager` provider for the Sessiond per-user manager,
-and enable `sessiond` separately. A provider can be chosen independently
-of the system init; see [s6](s6/user/service-manager/README.md)
-and [dinit](dinit/user/service-manager/README.md) for user service setup.
-The s6 user manager requires s6-rc 0.8.0.2 or newer. Build the patched frontend
-against the same s6-rc ABI used on the target.
+Install the system service packages for the active init, not both sets, and
+use [dinit-user-service-manager](dinit/user/service-manager/README.md) with
+either init. Enable `sessiond` separately. On s6, keep the stock Artix
+`s6-frontend` for system administration. The core installer does not install
+optional user services.
 
 ### s6
 
@@ -219,10 +214,9 @@ The graph tests verify and extract pinned Artix service archives, build only
 the respective SGLogin service recipe, and test ordering under disposable
 supervisors with stub commands. They use bubblewrap for namespace isolation;
 they don't install packages or start any stock service. After populating the
-archive cache, run the isolated user-manager tests with bubblewrap:
+archive cache, run the isolated Dinit user-manager test with bubblewrap:
 
 ```sh
-SGLOGIN_ROOT_RUNNER=sudo tests/check-s6-user.sh "$HOME/.cache/sglogin-artix-fixtures"
 SGLOGIN_ROOT_RUNNER=sudo tests/check-dinit-user.sh "$HOME/.cache/sglogin-artix-fixtures"
 ```
 

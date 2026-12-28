@@ -15,25 +15,11 @@ case $pid1 in
     dinit) init=dinit ;;
     *) fail "Unsupported PID 1: $pid1. Run this on the booted Artix s6 or dinit target." ;;
 esac
-read -r -p "Detected system init: $init (PID 1: $pid1). Continue? [y/N] " answer || exit 1
+printf 'Detected system init: %s (PID 1: %s)\nUser service manager: Dinit\n\n' "$init" "$pid1"
+printf '%s\n' 'The user service manager can differ from the system init. This installer will not change your system init.' \
+    'Manage per-user services with dinitctl --user. No optional user service packages will be installed.'
+read -r -p 'Continue? [y/N] ' answer || exit 1
 [[ $answer == [yY] || $answer == [yY][eE][sS] ]] || exit 0
-
-choose() {
-    local choice
-    printf '\n%s\n' "$1" >&2
-    shift
-    PS3='Enter a number: '
-    select choice in "$@"; do
-        if [[ -n $choice ]]; then
-            printf '%s\n' "$choice"
-            return 0
-        fi
-        printf 'Choose one of the listed numbers.\n' >&2
-    done
-    return 1
-}
-user_manager=$(choose 'User service manager:' s6 dinit) || exit 1
-user_services=$(choose 'Optional user services:' None PipeWire) || exit 1
 
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 [[ -d $script_dir/packages ]] || fail 'Run this script from a complete SGLogin checkout.'
@@ -43,43 +29,14 @@ manifest=$script_dir/sglogin-packages-list
 pacman -T -- base-devel >/dev/null ||
     fail "Install base-devel as described in $script_dir/README.md, then run this script again."
 
-recipes=(multiseatd sessiond greetd logind-compat "$init/system-services"
-         "$user_manager/user/service-manager")
+recipes=(multiseatd sessiond greetd logind-compat "$init/system-services" dinit/user/service-manager)
 names=(seat-contextd seat-deviced seat-powerd sessiond greetd-multiseatd logind-compat libseat
        "sglogin-seat-group-$init" "sessiond-$init" "seat-contextd-$init" "seat-deviced-$init" "seat-powerd-$init"
-       "logind-compat-$init" "greetd-seat0-$init" "$user_manager-user-service-manager")
-stock=()
-if [[ $user_manager == s6 ]]; then
-    recipes+=(s6/frontend s6/user/services/dbus)
-    names+=(sglogin-s6-frontend dbus-s6-user)
-    if [[ $user_services == PipeWire ]]; then
-        recipes+=(s6/user/services/pipewire)
-        names+=(pipewire-s6-user)
-    fi
-else
-    stock+=(dbus-dinit-user)
-    if [[ $user_services == PipeWire ]]; then
-        stock+=(pipewire-pulse-dinit wireplumber-dinit)
-    fi
-fi
+       "logind-compat-$init" "greetd-seat0-$init" dinit-user-service-manager)
 
 for name in "${names[@]}"; do
     if pacman -Qq -- "$name" >/dev/null 2>&1; then
         fail "$name is already installed. Use this installer for a fresh SGLogin profile, not to upgrade or adopt existing packages."
-    fi
-done
-
-# Use the exact stock package URLs as additional pacman -U targets. Their
-# dependencies are resolved by that same transaction, not a separate install.
-stock_targets=()
-for name in "${stock[@]}"; do
-    if ! pacman -Qq -- "$name" >/dev/null 2>&1; then
-        location=$(pacman -Spdd --print-format '%l' -- "$name") || fail "Cannot find the stock Artix package $name."
-        [[ $location != *[[:space:]]* ]] || fail "Unexpected package location for $name."
-        case $location in
-            https://*|http://*|file://*|/*) stock_targets+=("$location") ;;
-            *) fail "Unexpected package location for $name: $location" ;;
-        esac
     fi
 done
 
@@ -147,14 +104,13 @@ for name in "${names[@]}"; do
     archives+=("$archive")
 done
 
-printf '\nThe runtime package set includes a user D-Bus service definition; enable it after login if needed.\n'
-printf 'Review the package transaction. Do not remove Artix base or the running init.\n'
+printf '\nReview the package transaction. Do not remove Artix base or the running init.\n'
 # Reserve a writable list before starting the transaction. Compare the complete
 # inventory so newly pulled runtime dependencies are included, not just targets.
 pacman -Qq | sort -u > "$work/before"
 (umask 077; set -o noclobber; : > "$manifest") || fail "Cannot create package list without overwriting: $manifest"
 result=0
-sudo pacman -U --confirm -- "${archives[@]}" "${stock_targets[@]}" || result=$?
+sudo pacman -U --confirm -- "${archives[@]}" || result=$?
 if ! pacman -Qq | sort -u > "$work/after"; then
     fail "Cannot read the installed package inventory after pacman; package list not saved at $manifest."
 fi
@@ -168,7 +124,7 @@ else
     printf 'No newly installed packages to record.\n'
 fi
 (( result == 0 )) || fail 'Pacman did not report success. Review its output before starting any services.'
-for name in "${names[@]}" "${stock[@]}"; do
+for name in "${names[@]}"; do
     pacman -Qq -- "$name" >/dev/null 2>&1 || fail "The full package set was not installed ($name is missing). Do not start its services."
 done
 printf 'Next: follow %s/README.md to configure PAM and start the services.\n' "$script_dir"

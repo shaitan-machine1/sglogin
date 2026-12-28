@@ -1,3 +1,0 @@
-#!/bin/sh
-set -eu
-exec /usr/bin/pw-cli info 0

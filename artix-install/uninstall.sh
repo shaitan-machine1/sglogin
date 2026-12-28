@@ -67,9 +67,6 @@ if { [[ ${listed[logind-compat]+present} ]] && installed logind-compat; } ||
         done
     fi
 fi
-if [[ $init == s6 && ${listed[sglogin-s6-frontend]+present} ]] && installed sglogin-s6-frontend; then
-    restore+=(s6-frontend)
-fi
 
 if ((${#remove_before_restore[@]})); then
     printf 'Remove the owner of the overlapping udev rules before restoring stock elogind: %s\n' "${remove_before_restore[*]}"

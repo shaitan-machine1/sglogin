@@ -1,7 +1,0 @@
-#!/bin/sh
-set -eu
-: "${XDG_RUNTIME_DIR:?}"
-rm -f "$XDG_RUNTIME_DIR/bus"
-exec s6-notifyoncheck -3 3 -n 0 -w 50 -T 10000 \
-    /usr/bin/dbus-daemon --session --nofork --nopidfile \
-    "--address=unix:path=$XDG_RUNTIME_DIR/bus"

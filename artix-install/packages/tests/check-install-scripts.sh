@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-only
-# Exercise menus and package tracking; never run real pacman or alter host PAM.
+# Exercise installer confirmation and package tracking; never run real pacman or alter host PAM.
 set -euo pipefail
 install_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
 (( EUID != 0 )) || { echo 'Run as a regular user.' >&2; exit 2; }
@@ -45,10 +45,9 @@ case $1 in
         done
         exit "$status"
         ;;
-    -Spdd) printf 'https://fixture.invalid/%s-1-1-any.pkg.tar.zst\n' "${@: -1}" ;;
     -U)
         printf '%s\n' "$*" >> "$FIXTURE/log"
-        awk '!/^(s6-frontend|elogind|elogind-s6|elogind-dinit|libelogind)$/' "$db" > "$db.next"
+        awk '!/^(elogind|elogind-s6|elogind-dinit|libelogind)$/' "$db" > "$db.next"
         for f; do
             if [[ $f == *.pkg.tar.zst ]]; then
                 name=${f##*/}
@@ -78,7 +77,7 @@ case $1 in
                 echo 'Mock file conflict: seat-deviced owns elogind udev rules.' >&2
                 exit 1
             fi
-            awk '!/^(sglogin-s6-frontend|logind-compat|logind-compat-s6|logind-compat-dinit)$/' "$db" > "$db.next"
+            awk '!/^(logind-compat|logind-compat-s6|logind-compat-dinit)$/' "$db" > "$db.next"
             printf '%s\n' "$@" >> "$db.next"
         else
             if grep -Fxq seat-deviced < <(printf '%s\n' "$@"); then
@@ -109,11 +108,7 @@ case $PWD in
         init=${PWD%/*}; init=${init##*/}
         set -- "sglogin-seat-group-$init" "sessiond-$init" "seat-contextd-$init" "seat-powerd-$init" "seat-deviced-$init" \
             "logind-compat-$init" "greetd-seat0-$init" "greetd-seat1-$init" ;;
-    */s6/user/service-manager) set -- s6-user-service-manager ;;
     */dinit/user/service-manager) set -- dinit-user-service-manager ;;
-    */frontend) set -- sglogin-s6-frontend ;;
-    */services/dbus) set -- dbus-s6-user ;;
-    */services/pipewire) set -- pipewire-s6-user ;;
     */greetd) set -- greetd-multiseatd ;;
     *) set -- "${PWD##*/}" ;;
 esac
@@ -141,27 +136,40 @@ run() {
     script -qec "$cmd" /dev/null
 }
 
+check_confirmation() {
+    grep -Fq "Detected system init: $1 " "$fixture/confirmation"
+    grep -Fq 'User service manager: Dinit' "$fixture/confirmation"
+    grep -Fq 'can differ from the system init' "$fixture/confirmation"
+    grep -Fq 'dinitctl --user' "$fixture/confirmation"
+}
+
+check_core_manifest() {
+    local init=$1
+    diff -u <(printf '%s\n' seat-contextd seat-deviced seat-powerd sessiond greetd-multiseatd logind-compat libseat \
+        "sglogin-seat-group-$init" "sessiond-$init" "seat-contextd-$init" "seat-deviced-$init" "seat-powerd-$init" \
+        "logind-compat-$init" "greetd-seat0-$init" dinit-user-service-manager greetd-regreet | sort) \
+        <(tr ' ' '\n' < "$manifest" | sort)
+}
+
 printf 's6-svscan\n' > "$fixture/comm"
-printf '%s\n' base cage s6-frontend elogind elogind-s6 libelogind > "$fixture/db"
-printf '%s\n' ninja s6-rc > "$fixture/missing-build-deps"
+printf '%s\n' base cage s6-frontend s6-rc elogind elogind-s6 libelogind > "$fixture/db"
+printf '%s\n' ninja > "$fixture/missing-build-deps"
+printf '\n' | run "$install_dir/install.sh" | tee "$fixture/confirmation"
+check_confirmation s6
+[[ ! -e $fixture/log && ! -e $fixture/deptest && ! -e $fixture/builds && ! -e $manifest ]]
 touch "$fixture/decline-build-deps"
-if printf 'y\n1\n2\n' | run "$install_dir/install.sh"; then
+if printf 'y\n' | run "$install_dir/install.sh"; then
     echo 'Installer continued without missing build dependencies.' >&2
     exit 1
 fi
 [[ ! -e $fixture/builds && ! -e $manifest ]]
 rm "$fixture/decline-build-deps" "$fixture/log" "$fixture/deptest"
-printf 'y\n1\n2\n' | run "$install_dir/install.sh"
-grep -Fxq -- '-S --needed --asdeps --confirm -- ninja s6-rc' "$fixture/log"
+printf 'y\n' | run "$install_dir/install.sh"
+grep -Fxq -- '-S --needed --asdeps --confirm -- ninja' "$fixture/log"
 [[ $(grep -c '^-U ' "$fixture/log") == 1 ]]
-grep -Eq '\bs6-linux-init\b' "$fixture/deptest"
-if grep -Eq '\b(cage|greetd-regreet|seat-contextd|user-service-manager)\b' "$fixture/deptest"; then exit 1; fi
-[[ -s $manifest ]]
-for name in dbus-s6-user sglogin-s6-frontend pipewire-s6-user greetd-regreet sglogin-seat-group-s6; do
-    grep -Fxq "$name" < <(tr ' ' '\n' < "$manifest")
-done
-if grep -Exq 'base|cage|niri|greetd-seat1-s6|ninja|s6-rc|transitive-build-dependency' \
-    < <(tr ' ' '\n' < "$manifest"); then exit 1; fi
+if grep -Eq '\b(cage|greetd-regreet|seat-contextd|user-service-manager|s6-rc|s6-linux-init)\b' "$fixture/deptest"; then exit 1; fi
+check_core_manifest s6
+grep -Fxq s6-frontend "$fixture/db"
 cp "$manifest" "$fixture/expected"
 [[ $(run "$install_dir/pam.sh" status | tr -d '\r') == disabled ]]
 printf '# BEGIN sglogin\nsession include sessiond-session\n# END sglogin\nsession required pam_env.so\n' > "$fixture/pam.d/system-login"
@@ -177,28 +185,28 @@ cmp "$fixture/expected" "$manifest"
 [[ $(wc -l < "$fixture/log") == 5 ]]
 mapfile -t operations < "$fixture/log"
 [[ ${operations[2]} == '-R --confirm -- seat-deviced-s6 seat-deviced' ]]
-[[ ${operations[3]} == '-S --needed --confirm -- elogind elogind-s6 s6-frontend' ]]
+[[ ${operations[3]} == '-S --needed --confirm -- elogind elogind-s6' ]]
 [[ ${operations[4]} == '-R --confirm -- '* ]]
 for name in cage ninja s6-rc transitive-build-dependency; do grep -Fxq "$name" "$fixture/db"; done
 grep -Fxq s6-frontend "$fixture/db"
-if grep -Exq 'greetd-regreet|sglogin-s6-frontend|sglogin-seat-group-s6' "$fixture/db"; then exit 1; fi
+if grep -Exq 'greetd-regreet|dinit-user-service-manager|sglogin-seat-group-s6' "$fixture/db"; then exit 1; fi
 
 printf 'dinit\n' > "$fixture/comm"
-printf '%s\n' base cage elogind elogind-dinit libelogind ninja > "$fixture/db"
+printf '%s\n' base cage elogind elogind-dinit libelogind ninja dbus-dinit-user pipewire-pulse-dinit wireplumber-dinit > "$fixture/db"
 : > "$fixture/log"
 : > "$fixture/deptest"
-if printf 'y\n2\n2\n' | run "$install_dir/install.sh"; then
+if printf 'y\n' | run "$install_dir/install.sh"; then
     echo 'Installer continued despite the retained package list.' >&2
     exit 1
 fi
 cmp "$fixture/expected" "$manifest"
 [[ ! -s $fixture/log ]]
 mv "$manifest" "$fixture/s6-packages-list"
-printf 'y\n2\n2\n' | run "$install_dir/install.sh"
-[[ -s $manifest ]]
+printf 'y\n' | run "$install_dir/install.sh" | tee "$fixture/confirmation"
+check_confirmation dinit
 [[ $(wc -l < "$fixture/log") == 1 ]]
-grep -Fxq sglogin-seat-group-dinit < <(tr ' ' '\n' < "$manifest")
-grep -Eq '^-U .*fixture.invalid/dbus-dinit-user.*fixture.invalid/pipewire-pulse-dinit.*fixture.invalid/wireplumber-dinit' "$fixture/log"
+check_core_manifest dinit
+if grep -Eq 'dbus-dinit-user|pipewire-pulse-dinit|wireplumber-dinit' "$fixture/log"; then exit 1; fi
 grep -Eq '\bninja\b' "$fixture/deptest"
 if grep -Eq '\b(s6-rc|s6-linux-init)\b' "$fixture/deptest"; then exit 1; fi
 cp "$manifest" "$fixture/expected"
@@ -234,6 +242,8 @@ mapfile -t operations < "$fixture/log"
 [[ ${operations[0]} == '-R --confirm -- seat-deviced-dinit seat-deviced' ]]
 [[ ${operations[1]} == '-S --needed --confirm -- elogind elogind-dinit' ]]
 [[ ${operations[2]} == '-R --confirm -- '* ]]
-for name in base cage elogind elogind-dinit ninja; do grep -Fxq "$name" "$fixture/db"; done
+for name in base cage elogind elogind-dinit ninja dbus-dinit-user pipewire-pulse-dinit wireplumber-dinit; do
+    grep -Fxq "$name" "$fixture/db"
+done
 if grep -Exq 'seat-deviced(-dinit)?|logind-compat(-dinit)?|greetd-regreet' "$fixture/db"; then exit 1; fi
 printf 'Mocked build dependency selection and s6/dinit install and rollback passed.\n'
