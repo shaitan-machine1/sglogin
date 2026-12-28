@@ -3,7 +3,7 @@
 These recipes build independently installable session and seat components and a
 scoped login1 compatibility profile. Use stock Artix polkit, NetworkManager and
 UPower. The existing daemon-based profile can use stock Niri and Noctalia
-with the maintained C libseat. The separate [Dinit desktop entries](ssm/README.md)
+with the maintained C libseat. The separate [DESC Dinit desktop entries](desc/README.md)
 use pinned Niri and Plasma forks, Sessiond’s login runtime and the
 session-capable Dinit build. They do not require changing system init. The
 client library matches the Artix libelogind 257.16 ABI. The login1 daemon API
@@ -35,10 +35,7 @@ For installation, service commands, and rollback, see the [Artix installation gu
 | `dinit/user/service-manager` | `dinit-user-service-manager`; pair with stock Artix `dbus-dinit-user` and optional stock audio services |
 | `niri`, `kwin`, `plasma-workspace` | Pinned `niri-sglogin`, `kwin-sglogin`, and `plasma-workspace-sglogin` builds; ordinary launches and opt-in supervised modes |
 | `noctalia` | Stable Artix recipe pinned to the fork with IPC beside the Wayland socket; retains the ordinary `noctalia` package and CLI |
-| `ssm/ssm-package` | `ssm` (shared helpers) |
-| `ssm/niri` | `niri-ssm` |
-| `ssm/plasma` | `plasma-ssm` |
-| `ssm/session-services` | `noctalia-ssm-srv` and `pipewire-ssm-srv` (independently installable) |
+| `desc` | `desc`, `desc-dinit`, `niri-desc`, `plasma-desc`, and independently installable `noctalia-desc-dinit` and `pipewire-desc-dinit` |
 
 Build the three `multiseatd` outputs from the same recipe revision. The
 FD-backed `OpenService` API and the provider control protocol changed together.

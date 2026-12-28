@@ -1,4 +1,0 @@
-type = internal
-restart = on-failure
-depends-on.d = ./boot.d
-waits-for = boot

@@ -1,3 +1,0 @@
-type = internal
-restart = false
-depends-on = niri

@@ -1,5 +1,0 @@
-type = process
-command = /usr/bin/without-seat -- /usr/bin/plasmashell --no-respawn
-depends-on = ksmserver-ready
-restart = on-failure
-stop-timeout = 10

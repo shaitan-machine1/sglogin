@@ -1,9 +1,0 @@
-type = process
-command = /usr/bin/with-device -- /usr/libexec/ssm/plasma/launch-kwin
-ready-notification = pipevar:NOTIFY_FD
-logfile = $SESSION_RUNTIME_DIR/kwin.log
-depends-on = private-bus
-restart = on-failure
-failure-conditions = process-fails
-start-timeout = 30
-stop-timeout = 10

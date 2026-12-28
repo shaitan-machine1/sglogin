@@ -1,0 +1,85 @@
+pkgbase=desc
+pkgname=(desc desc-dinit niri-desc plasma-desc noctalia-desc-dinit pipewire-desc-dinit)
+pkgver=0.1.0
+pkgrel=2
+pkgdesc='Desktop Environment Session Convention reference implementation'
+arch=(x86_64)
+url='https://github.com/shaitan-machine1/desc'
+license=(GPL-3.0-only)
+makedepends=(dbus git pkgconf)
+options=(!debug)
+_commit=f6f63df1e23a8988d3da07d3e64720339da320b4
+source=("desc-source::git+$url.git#commit=$_commit")
+sha256sums=('SKIP')
+
+build() {
+  make -C desc-source
+  make -C desc-source DESTDIR="$srcdir/stage" install
+}
+
+package_desc() {
+  pkgdesc='Desktop Environment Session Convention contract and shared helpers'
+  depends=(glibc dbus)
+  install -Dm755 "$srcdir/stage/usr/lib/desc/"{wait-for-bus-name,xdisplay} -t "$pkgdir/usr/lib/desc/"
+  install -Dm644 "$srcdir/stage/usr/share/doc/desc/"{README.md,contract.md} -t "$pkgdir/usr/share/doc/desc/"
+  _license
+}
+
+package_desc-dinit() {
+  pkgdesc='Dinit backend for the Desktop Environment Session Convention'
+  depends=(glibc dbus dinit-session-scope)
+  install -Dm755 "$srcdir/stage/usr/lib/desc/dinit/"{run,terminate-session,launch-bus} -t "$pkgdir/usr/lib/desc/dinit/"
+  install -Dm644 "$srcdir/stage/usr/lib/desc/dinit/"{desktop-boot,user-boot} -t "$pkgdir/usr/lib/desc/dinit/"
+  install -dm755 "$pkgdir/usr/lib/dinit.d/session"
+  _license
+}
+
+package_niri-desc() {
+  pkgdesc='Dinit-supervised Niri login with a private session bus and a reserved Xwayland display'
+  depends=(glibc "desc=$pkgver-$pkgrel" "desc-dinit=$pkgver-$pkgrel" 'niri-sglogin>=26.04-5'
+           'seat-contextd>=0.1.0-14' seat-deviced 'xwayland-satellite>=0.8.3')
+  _desktop niri
+}
+
+package_plasma-desc() {
+  pkgdesc='Dinit-supervised Plasma login with a private session bus, XSMP and authenticated Xwayland'
+  depends=(glibc "desc=$pkgver-$pkgrel" "desc-dinit=$pkgver-$pkgrel" kded 'kwin-sglogin>=6.8.3-2' plasma-desktop
+           'plasma-workspace-sglogin>=6.8.3-5' polkit-kde-agent powerdevil
+           'seat-contextd>=0.1.0-14' seat-deviced xorg-xwayland)
+  optdepends=('xdg-desktop-portal-kde: enables Plasma portal activation alongside the portal frontend')
+  _desktop plasma
+}
+
+package_noctalia-desc-dinit() {
+  pkgdesc='Optional Noctalia service for a Dinit desktop login'
+  arch=(any)
+  depends=(noctalia 'noctalia-session-runtime=1' logind)
+  _services noctalia
+}
+
+package_pipewire-desc-dinit() {
+  pkgdesc='Optional PipeWire, PulseAudio and WirePlumber services for a Dinit desktop login'
+  arch=(any)
+  depends=(pipewire wireplumber pipewire-pulse)
+  _services pipewire wireplumber pipewire-pulse
+}
+
+_desktop() {
+  local desktop=$1
+  install -dm755 "$pkgdir/usr/lib/desc/dinit"
+  cp -a "$srcdir/stage/usr/lib/desc/dinit/$desktop" "$pkgdir/usr/lib/desc/dinit/"
+  install -Dm644 "$srcdir/stage/usr/share/wayland-sessions/$desktop-desc.desktop" -t "$pkgdir/usr/share/wayland-sessions/"
+  _license
+}
+
+_services() {
+  local service
+  for service in "$@"; do
+    install -Dm644 "$srcdir/stage/usr/lib/dinit.d/session/$service" -t "$pkgdir/usr/lib/dinit.d/session/"
+  done
+  _license
+}
+
+_license() {
+  install -Dm644 "$srcdir/stage/usr/share/licenses/desc/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

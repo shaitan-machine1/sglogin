@@ -17,7 +17,7 @@ Neither `noctalia msg` nor `noctalia dmenu` needs a new option. To target a
 login from outside it, set `WAYLAND_DISPLAY` to its absolute Wayland socket
 path. Noctalia does not use `SESSION_RUNTIME_DIR` to select the endpoints.
 
-See the [desktop fixture instructions](../ssm/README.md#isolated-smoke-tests)
+See the [DESC desktop fixture instructions](https://github.com/shaitan-machine1/desc#isolated-smoke-tests)
 for staged coverage of two same-user logins and ordinary startup.
 
 [artix]: https://gitea.artixlinux.org/packages/noctalia/src/commit/91be735c77891067857b857bc4ac721a11771d3d

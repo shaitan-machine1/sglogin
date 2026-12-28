@@ -1,7 +1,0 @@
-type = process
-command = /usr/bin/without-seat -- /usr/libexec/ssm/launch-bus
-ready-notification = pipevar:NOTIFY_FD
-logfile = $SESSION_RUNTIME_DIR/bus.log
-restart = false
-start-timeout = 10
-stop-timeout = 5
