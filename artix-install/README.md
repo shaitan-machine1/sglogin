@@ -4,7 +4,7 @@ There is SGLogin core and DESC desktops. Core can be used by power users, who kn
 
 DESC is primarily intended for developers who might want to use that in their DE, and want to try this out and see how it works. Not recommended for normal or even power users.
 
-# 1. Install SGLogin core on Artix Linux
+# Install SGLogin core
 
 This guide configures a single seat on an existing Artix system running **s6** or **dinit**.
 
@@ -131,6 +131,6 @@ sudo ./artix-install/pam.sh disable
 Then run `uninstall.sh` that accepts a file with packages. It should work, but if it doesn't, manually uninstall packages listed in `sglogin-packages-list`.
 
 
-# 2. Install DESC on Artix Linux
+# Install DESC
 
 I'll add it later
