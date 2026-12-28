@@ -1,6 +1,6 @@
 # SGLogin
 
-SGLogin is a login suite - a collection of mostly independent programs that manage seats, sessions, power. It is an alternative to [Systemd-logind][logind], [Elogind], [Seatd], [Turnstile].
+SGLogin is a login suite - a collection of mostly independent programs that manage seats, sessions, power. This is a very different way to organize the desktop. It is an alternative to [Systemd-logind][logind], [Elogind], [Seatd], [Turnstile].
 
 There currently are no community chats. If you want to discuss anything related to the project, use [Github Discussions](https://github.com/shaitan-machine1/sglogin/discussions).
 
@@ -12,11 +12,22 @@ See the [Artix Linux installation guide](artix-install/README.md) for a single-s
 | Repository | Description |
 | --- | --- |
 | [SGLogin][sglogin] | This overview and [Artix Linux packages](artix-packages/README.md). |
+| [DESC] | A specification/convention made to standartize desktop services, uses Dinit backend
 | [Multiseatd] | Seat manager - [Seat-contextd], [Seat-deviced], [Seat-powerd] |
-| [Sessiond] | Session manager. |
-| [Libseat fork][libseat-fork] | C libseat with Multiseatd backend. |
+| [Sessiond] | Session manager |
+| [Libseat fork][libseat-fork] | C libseat with Multiseatd backend |
 | [Greetd fork][greetd-fork] | Display manager / Greeter with [Seat-contextd] integration |
 | [Logind-compat] | [Elogind]-based compatibility layer |
+
+Reasons for forking repos below are stated in [DESC's README.md][desc]. They don't have and don't need SGLogin integration.
+| [DESC] forks | Description |
+| --- | --- |
+| [Dinit](https://github.com/shaitan-machine1/dinit) | added `--session` scope |
+| [Niri](https://github.com/shaitan-machine1/niri) | added preset Wayland and X11 display |
+| [Noctalia](https://github.com/shaitan-machine1/noctalia) | added support for absolute path `WAYLAND_DISPLAY`
+| [KWin](https://github.com/shaitan-machine1/kwin) | added Libseat support |
+| [Plasma Workspace](https://github.com/shaitan-machine1/plasma-workspace) | added preset KSMServer socket
+
 
 # Why does this project exist?
 
@@ -88,7 +99,7 @@ I will use the terms:
 - Logind gives seat access based on login session, meaning "All processes in a login session that was started on a seat can access seat".
 - Seatd gives access based on UID, meaning "All processes with UID who can open seatd socket, can access seat".
 
-I don't like either of these approaches. I think that if display manager is the one that launches desktop, it should also provide seat access, and provide it only to **that desktop's services**, not to all processes of that user, and not to all processes of that login session.
+I don't like either of these approaches. I think that if display manager is the one that launches desktop, it should also provide seat access, and provide it to **that desktop's services** only, not to all processes of that user or all processes of that login session.
 
 Display manager should be in control of desktops that it launched. At any moment it should be able to pause desktop, show login prompt, log another user in, return back to original desktop. Display manager should decide which desktop gets seat access.
 
@@ -120,9 +131,7 @@ Desktop environments usually have their own service manager, but we can get rid 
 
 Instead we want to move them back into session where they belong,  and use an actual service manager(aka init system, like `s6` or `dinit`) as a desktop launcher. This is **desktop session service manager**, as opposed to **user service manager**.
 
-A service manager makes it easy to setup desktop services that will/won't receive authority to open seat connections. Suppose you use s6-svscan, your service scripts can decide whether to drop authority or keep it.
-
-Or better yet, your service script can open a specific connection that this service requires, then close authority, and make service inherit the connection:
+A service manager makes it easy to setup desktop services that will/won't receive authority to open seat connections. Suppose you use dinit, your service's `Exec=` line can call wrappers to drop authority or keep it.
 
 ```text
 User
@@ -131,7 +140,7 @@ User
     │   Passes that authority down
     ▼
     Selected desktop entry
-    └── Session service manager (e.g. s6-svscan)
+    └── Session service manager (e.g. dinit --session)
         │
         ├─ with-device ─ new connection ───► Compositor
         ├── with-power ─ new connection  ──► Desktop shell
@@ -144,7 +153,7 @@ User
         without-seat: drops authority, starts service without a connection
 ```
 
-Compositor receives an already open [seat-deviced] connection, and talks over [libseat][libseat-fork], as if it talks to normal [seatd]. Shell receives a [seat-powerd] connection, and uses seat-powerd's library to talk to it.
+Compositor receives an already open [seat-deviced] connection, and talks over [libseat][libseat-fork], as if it talks to normal [seatd]. Desktop shell receives a [seat-powerd] connection, and uses seat-powerd's library to talk to it.
 
 ## 3. Make software that depends on systemd work on non-systemd distros
 
@@ -155,12 +164,9 @@ I think they should stay in the session, but DEs should rely on normal service m
 2. DE devs have to maintain code that asks systemd to start/stop services, do some weird schlongabonga with env(because it doesn't inherit session env), clearing past fails, etc. [KDE example](https://invent.kde.org/plasma/plasma-workspace/-/blob/master/startkde/startplasma.cpp)
 3. DE has to depend on systemd, e.g. [Gnome systemd dependency](https://blogs.gnome.org/adrianvovk/2025/06/10/gnome-systemd-dependencies)
 
-This is what I'm working on right now. I'm going to test session service manager with KDE, since it already works on non-systemd distros. Then I'm running Gnome under session service manager.
+[DESC]'s dinit backend is made to solve that problem. It helps to run session service manager, and keeps the reusable logic in its helpers. KDE, Niri, Noctalia are supported. Gnome is next.
 
-There is actually more work than just running services in a session, and that's what I'm planning to do:
-- Kwin and Mutter don't support normal libseat. This needs to be added.
-- Gnome depends on systemd user DB. Idk yet what I'll do with it
-- KDE and Gnome depend on [Logind] power features. They can stay on a [Logind compatibility layer](#logind-compatibility) or use native lib-seat-power([seat-powerd]'s library). Either approach is good in short-term.
+[DESC]'s README somewhat repeats the point of this README, I'll change it later to make it more consistent.
 
 # Logind compatibility
 
@@ -202,6 +208,7 @@ However, I designed the interfaces of SGLogin components to not be Linux-specifi
 Lennart Poettering(Systemd creator) for being the dictator. We're like the useless democratic politicians that can't agree what to do, and Lennart is the absolute evil dictator that will take over if we don't come to a concensus.
 
 [sglogin]: https://github.com/shaitan-machine1/sglogin
+[desc]: https://github.com/shaitan-machine1/desc
 [logind-compat]: https://github.com/shaitan-machine1/logind-compat
 [sessiond]: https://github.com/shaitan-machine1/sessiond
 
