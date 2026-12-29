@@ -1,0 +1,74 @@
+pkgbase=sglogin-system-services-openrc
+pkgname=(sessiond-openrc seat-contextd-openrc seat-deviced-openrc seat-powerd-openrc
+         logind-compat-openrc greetd-seat0-openrc greetd-seat1-openrc
+         sglogin-seat-group-openrc sglogin-openrc-common)
+pkgver=0.1.0
+pkgrel=1
+arch=(any)
+url='https://github.com/shaitan-machine1/sglogin'
+license=(GPL-3.0-only)
+
+_license() {
+  install -Dm644 "$startdir/../../LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
+_install_service() {
+  install -Dm755 "$startdir/$1" "$pkgdir/etc/init.d/$1"
+  _license
+}
+_provider_member() {
+  install -Dm644 /dev/null "$pkgdir/etc/sglogin/openrc/seat-service-providers.d/$1"
+}
+package_sglogin-openrc-common() {
+  pkgdesc='Shared OpenRC supervision and startup checks for SGLogin daemons'
+  depends=(coreutils openrc util-linux)
+  install -Dm644 "$startdir/service.sh" "$pkgdir/usr/lib/sglogin/openrc-service.sh"
+  install -Dm755 "$startdir/wait-dbus" "$pkgdir/usr/lib/sglogin/openrc-wait-dbus"
+  _license
+}
+package_sessiond-openrc() {
+  pkgdesc='OpenRC service for sessiond'
+  depends=(dbus-openrc sessiond sglogin-openrc-common)
+  _install_service sessiond
+}
+package_sglogin-seat-group-openrc() {
+  pkgdesc='OpenRC startup group for installed SGLogin seat service providers'
+  depends=(openrc)
+  _install_service seat-service-providers
+  install -d "$pkgdir/etc/sglogin/openrc/seat-service-providers.d"
+}
+package_seat-contextd-openrc() {
+  pkgdesc='All-seat context authority OpenRC service'
+  depends=(dbus-openrc seat-contextd sglogin-openrc-common sglogin-seat-group-openrc)
+  _install_service seat-contextd
+}
+package_seat-deviced-openrc() {
+  pkgdesc='All-seat device broker and ACL OpenRC service'
+  depends=(seat-deviced sglogin-openrc-common sglogin-seat-group-openrc)
+  _install_service seat-deviced
+  _provider_member seat-deviced
+}
+package_seat-powerd-openrc() {
+  pkgdesc='Machine-wide native power and backlight OpenRC service'
+  depends=(dbus-openrc seat-powerd sglogin-openrc-common sglogin-seat-group-openrc)
+  _install_service seat-powerd
+  _provider_member seat-powerd
+}
+package_logind-compat-openrc() {
+  pkgdesc='OpenRC logind provider for the scoped SGLogin login1 service'
+  depends=(dbus-openrc logind-compat seat-contextd-openrc seat-powerd-openrc sglogin-openrc-common)
+  provides=(init-logind init-elogind)
+  conflicts=(init-logind init-elogind)
+  _install_service logind-compat
+}
+package_greetd-seat0-openrc() {
+  pkgdesc='Managed greetd seat0 VT7 controller OpenRC service'
+  depends=(greetd-multiseatd seat-contextd-openrc sglogin-openrc-common)
+  provides=(init-displaymanager init-greetd)
+  conflicts=(init-displaymanager init-greetd)
+  _install_service greetd-seat0
+}
+package_greetd-seat1-openrc() {
+  pkgdesc='Additional non-VT managed greetd seat1 controller OpenRC service'
+  depends=(greetd-multiseatd seat-contextd-openrc sglogin-openrc-common)
+  _install_service greetd-seat1
+}

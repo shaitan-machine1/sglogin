@@ -13,11 +13,11 @@ if ! bwrap --unshare-net --ro-bind /usr /usr --symlink usr/lib /lib --symlink us
 fi
 fixture=$(mktemp -d)
 trap 'rm -rf -- "$fixture"' EXIT
-mkdir -p "$fixture/bin" "$fixture/home" "$fixture/pam.d" "$fixture/install"
+mkdir -p "$fixture"/{bin,home,pam.d,install,usr/bin,proc1,openrc/started,runlevels/default}
 # Give the mock installer a writable checkout without copying build artifacts.
 (
     cd "$install_dir"
-    cp install.sh uninstall.sh pam.sh "$fixture/install/"
+    cp install.sh uninstall.sh pam.sh system-init.sh "$fixture/install/"
     find packages -name .SRCINFO -exec cp --parents -- {} "$fixture/install/" \;
 )
 install_dir=$fixture/install
@@ -47,7 +47,7 @@ case $1 in
         ;;
     -U)
         printf '%s\n' "$*" >> "$FIXTURE/log"
-        awk '!/^(elogind|elogind-s6|elogind-dinit|libelogind)$/' "$db" > "$db.next"
+        awk '!/^(elogind|elogind-s6|elogind-dinit|elogind-openrc|libelogind)$/' "$db" > "$db.next"
         for f; do
             if [[ $f == *.pkg.tar.zst ]]; then
                 name=${f##*/}
@@ -77,11 +77,11 @@ case $1 in
                 echo 'Mock file conflict: seat-deviced owns elogind udev rules.' >&2
                 exit 1
             fi
-            awk '!/^(logind-compat|logind-compat-s6|logind-compat-dinit)$/' "$db" > "$db.next"
+            awk '!/^(logind-compat|logind-compat-s6|logind-compat-dinit|logind-compat-openrc)$/' "$db" > "$db.next"
             printf '%s\n' "$@" >> "$db.next"
         else
             if grep -Fxq seat-deviced < <(printf '%s\n' "$@"); then
-                for name in seat-deviced-dinit seat-deviced-s6; do
+                for name in seat-deviced-dinit seat-deviced-s6 seat-deviced-openrc; do
                     if grep -Fxq "$name" "$db" && ! grep -Fxq "$name" < <(printf '%s\n' "$@"); then
                         echo "Mock dependency conflict: $name depends on seat-deviced." >&2
                         exit 1
@@ -107,7 +107,8 @@ case $PWD in
     */system-services)
         init=${PWD%/*}; init=${init##*/}
         set -- "sglogin-seat-group-$init" "sessiond-$init" "seat-contextd-$init" "seat-powerd-$init" "seat-deviced-$init" \
-            "logind-compat-$init" "greetd-seat0-$init" "greetd-seat1-$init" ;;
+            "logind-compat-$init" "greetd-seat0-$init" "greetd-seat1-$init"
+        [[ $init != openrc ]] || set -- "$@" sglogin-openrc-common ;;
     */dinit/user/service-manager) set -- dinit-user-service-manager ;;
     */greetd) set -- greetd-multiseatd ;;
     *) set -- "${PWD##*/}" ;;
@@ -130,8 +131,10 @@ chmod +x "$fixture/bin/"*
 run() {
     local cmd
     printf -v cmd '%q ' bwrap --unshare-net --ro-bind / / --dev /dev \
-        --bind "$fixture" "$fixture" --ro-bind "$fixture/comm" /proc/1/comm \
-        --tmpfs /etc --ro-bind "$fixture/pam.d" /etc/pam.d \
+        --overlay-src /usr --overlay-src "$fixture/usr" --ro-overlay /usr \
+        --bind "$fixture" "$fixture" --ro-bind "$fixture/proc1" /proc/1 \
+        --tmpfs /etc --ro-bind "$fixture/pam.d" /etc/pam.d --ro-bind "$fixture/runlevels" /etc/runlevels \
+        --tmpfs /run --ro-bind "$fixture/openrc" /run/openrc \
         --setenv PATH "$fixture/bin:/usr/bin" -- "$@"
     script -qec "$cmd" /dev/null
 }
@@ -145,13 +148,22 @@ check_confirmation() {
 
 check_core_manifest() {
     local init=$1
-    diff -u <(printf '%s\n' seat-contextd seat-deviced seat-powerd sessiond greetd-multiseatd logind-compat libseat \
-        "sglogin-seat-group-$init" "sessiond-$init" "seat-contextd-$init" "seat-deviced-$init" "seat-powerd-$init" \
-        "logind-compat-$init" "greetd-seat0-$init" dinit-user-service-manager greetd-regreet | sort) \
-        <(tr ' ' '\n' < "$manifest" | sort)
+    local -a expected=(seat-contextd seat-deviced seat-powerd sessiond greetd-multiseatd logind-compat libseat
+        "sglogin-seat-group-$init" "sessiond-$init" "seat-contextd-$init" "seat-deviced-$init" "seat-powerd-$init"
+        "logind-compat-$init" "greetd-seat0-$init" dinit-user-service-manager greetd-regreet)
+    [[ $init != openrc ]] || expected+=(sglogin-openrc-common)
+    diff -u <(printf '%s\n' "${expected[@]}" | sort) <(tr ' ' '\n' < "$manifest" | sort)
 }
 
-printf 's6-svscan\n' > "$fixture/comm"
+mock_init() {
+    local init=$1 pid1=$2
+    printf '%s\n' "$pid1" > "$fixture/proc1/comm"
+    install -m755 /dev/null "$fixture/usr/bin/$init-init"
+    ln -sfn "$init-init" "$fixture/usr/bin/init"
+    ln -sfn "/usr/bin/$init-init" "$fixture/proc1/exe"
+}
+
+mock_init s6 s6-svscan
 printf '%s\n' base cage s6-frontend s6-rc elogind elogind-s6 libelogind > "$fixture/db"
 printf '%s\n' ninja > "$fixture/missing-build-deps"
 printf '\n' | run "$install_dir/install.sh" | tee "$fixture/confirmation"
@@ -191,7 +203,7 @@ for name in cage ninja s6-rc transitive-build-dependency; do grep -Fxq "$name" "
 grep -Fxq s6-frontend "$fixture/db"
 if grep -Exq 'greetd-regreet|dinit-user-service-manager|sglogin-seat-group-s6' "$fixture/db"; then exit 1; fi
 
-printf 'dinit\n' > "$fixture/comm"
+mock_init dinit dinit
 printf '%s\n' base cage elogind elogind-dinit libelogind ninja dbus-dinit-user pipewire-pulse-dinit wireplumber-dinit > "$fixture/db"
 : > "$fixture/log"
 : > "$fixture/deptest"
@@ -246,4 +258,49 @@ for name in base cage elogind elogind-dinit ninja dbus-dinit-user pipewire-pulse
     grep -Fxq "$name" "$fixture/db"
 done
 if grep -Exq 'seat-deviced(-dinit)?|logind-compat(-dinit)?|greetd-regreet' "$fixture/db"; then exit 1; fi
-printf 'Mocked build dependency selection and s6/dinit install and rollback passed.\n'
+mv "$manifest" "$fixture/dinit-packages-list"
+mock_init openrc init
+printf '%s\n' base openrc elogind elogind-openrc libelogind > "$fixture/db"
+: > "$fixture/log"
+if printf 'y\n' | run "$install_dir/install.sh"; then
+    echo 'Installer did not require a live OpenRC runlevel.' >&2
+    exit 1
+fi
+printf 'default\n' > "$fixture/openrc/softlevel"
+ln -sfn dinit-init "$fixture/usr/bin/init"
+if printf 'y\n' | run "$install_dir/install.sh"; then
+    echo 'Installer accepted a mismatched init wrapper.' >&2
+    exit 1
+fi
+[[ ! -s $fixture/log && ! -e $manifest ]]
+mock_init openrc init
+if run "$install_dir/uninstall.sh" "$fixture/dinit-packages-list" < /dev/null; then
+    echo 'Uninstaller accepted the wrong init profile.' >&2
+    exit 1
+fi
+printf 'y\n' | run "$install_dir/install.sh" | tee "$fixture/confirmation"
+check_confirmation openrc
+check_core_manifest openrc
+: > "$fixture/log"
+ln -s /etc/init.d/logind-compat "$fixture/runlevels/default/logind-compat"
+if run "$install_dir/uninstall.sh" "$manifest" < /dev/null; then
+    echo 'Uninstaller accepted an enabled OpenRC service.' >&2
+    exit 1
+fi
+rm "$fixture/runlevels/default/logind-compat"
+touch "$fixture/openrc/started/seat-contextd"
+if run "$install_dir/uninstall.sh" "$manifest" < /dev/null; then
+    echo 'Uninstaller accepted a started OpenRC service.' >&2
+    exit 1
+fi
+rm "$fixture/openrc/started/seat-contextd"
+[[ ! -s $fixture/log ]]
+run "$install_dir/uninstall.sh" "$manifest" < /dev/null
+mapfile -t operations < "$fixture/log"
+[[ ${#operations[@]} == 3 ]]
+[[ ${operations[0]} == '-R --confirm -- seat-deviced-openrc seat-deviced' ]]
+[[ ${operations[1]} == '-S --needed --confirm -- elogind elogind-openrc' ]]
+[[ ${operations[2]} == '-R --confirm -- '* ]]
+for name in base openrc elogind elogind-openrc; do grep -Fxq "$name" "$fixture/db"; done
+if grep -Exq 'sglogin-openrc-common|sglogin-seat-group-openrc|logind-compat-openrc' "$fixture/db"; then exit 1; fi
+printf 'Mocked build dependency selection and s6, Dinit, and OpenRC install and rollback passed.\n'

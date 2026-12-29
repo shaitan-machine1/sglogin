@@ -1,0 +1,13 @@
+#!/usr/bin/openrc-run
+# SPDX-License-Identifier: GPL-3.0-only
+. /usr/lib/sglogin/openrc-service.sh
+command=/usr/bin/seat-contextd
+# Keep these VTs disjoint from gettys and recovery terminals.
+command_args='--vts 7,8,9,10,11'
+ready_name=org.SGLogin.SeatContextd
+ready_path=/org/SGLogin/SeatContextd
+ready_timeout=25
+
+depend() {
+    need dbus localmount udev seat-service-providers
+}

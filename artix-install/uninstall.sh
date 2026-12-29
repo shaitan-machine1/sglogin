@@ -11,14 +11,8 @@ fail() { printf '%s\n' "$*" >&2; exit 1; }
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 pacman -Qq base >/dev/null || fail 'This uninstaller requires an installed Artix base system.'
 
-IFS= read -r pid1 < /proc/1/comm || fail 'Could not read the running init from /proc/1/comm.'
-case $pid1 in
-    s6-svscan) init=s6 ;;
-    dinit) init=dinit ;;
-    *) fail "Unsupported PID 1: $pid1. Run this on the booted Artix s6 or dinit target." ;;
-esac
-other_init=s6
-[[ $init != s6 ]] || other_init=dinit
+source "$script_dir/system-init.sh"
+detect_system_init
 
 # Treat the list as data, never shell input. Do not process option-like names
 # or let a hand-edited list explicitly remove base or the stock replacements.
@@ -29,10 +23,11 @@ while IFS= read -r line || [[ -n $line ]]; do
     for name in "${fields[@]}"; do
         [[ $name =~ ^[[:alnum:]_@+][[:alnum:]_@.+-]*$ ]] || fail "Invalid package name: $name"
         case $name in
-            base|elogind|libelogind|elogind-s6|elogind-dinit|s6-frontend)
+            base|elogind|libelogind|elogind-s6|elogind-dinit|elogind-openrc|s6-frontend|s6-linux-init|dinit|openrc)
                 fail "Refusing to remove protected package $name." ;;
-            "logind-compat-$other_init")
-                fail "This package list is for $other_init, but the running init is $init." ;;
+            logind-compat-s6|logind-compat-dinit|logind-compat-openrc)
+                [[ $name == "logind-compat-$init" ]] ||
+                    fail "This package list is for ${name#logind-compat-}, but the running init is $init." ;;
         esac
         [[ ! ${listed[$name]+present} ]] || continue
         listed[$name]=1
@@ -45,6 +40,18 @@ installed() { pacman -Qq -- "$1" >/dev/null 2>&1; }
 if [[ ${listed[sessiond]+present} ]] && installed sessiond; then
     state=$("$script_dir/pam.sh" status) || fail 'Cannot verify that the system-login PAM hook is disabled.'
     [[ $state == disabled ]] || fail "Disable the system-login PAM hook with sudo '$script_dir/pam.sh' disable before uninstalling sessiond."
+fi
+
+if [[ $init == openrc ]]; then
+    for service in greetd-seat0 greetd-seat1 logind-compat sessiond seat-contextd seat-service-providers seat-deviced seat-powerd; do
+        package=$service-openrc
+        [[ $service != seat-service-providers ]] || package=sglogin-seat-group-openrc
+        [[ ${listed[$package]+present} ]] && installed "$package" || continue
+        for entry in /etc/runlevels/*/"$service" /run/openrc/{started,starting,stopping,inactive}/"$service"; do
+            [[ ! -e $entry && ! -L $entry ]] ||
+                fail "Stop $service and remove it from all OpenRC runlevels before uninstalling ($entry)."
+        done
+    done
 fi
 
 restore=()

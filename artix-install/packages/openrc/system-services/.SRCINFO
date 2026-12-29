@@ -1,0 +1,70 @@
+pkgbase = sglogin-system-services-openrc
+	pkgver = 0.1.0
+	pkgrel = 1
+	url = https://github.com/shaitan-machine1/sglogin
+	arch = any
+	license = GPL-3.0-only
+
+pkgname = sessiond-openrc
+	pkgdesc = OpenRC service for sessiond
+	depends = dbus-openrc
+	depends = sessiond
+	depends = sglogin-openrc-common
+
+pkgname = seat-contextd-openrc
+	pkgdesc = All-seat context authority OpenRC service
+	depends = dbus-openrc
+	depends = seat-contextd
+	depends = sglogin-openrc-common
+	depends = sglogin-seat-group-openrc
+
+pkgname = seat-deviced-openrc
+	pkgdesc = All-seat device broker and ACL OpenRC service
+	depends = seat-deviced
+	depends = sglogin-openrc-common
+	depends = sglogin-seat-group-openrc
+
+pkgname = seat-powerd-openrc
+	pkgdesc = Machine-wide native power and backlight OpenRC service
+	depends = dbus-openrc
+	depends = seat-powerd
+	depends = sglogin-openrc-common
+	depends = sglogin-seat-group-openrc
+
+pkgname = logind-compat-openrc
+	pkgdesc = OpenRC logind provider for the scoped SGLogin login1 service
+	depends = dbus-openrc
+	depends = logind-compat
+	depends = seat-contextd-openrc
+	depends = seat-powerd-openrc
+	depends = sglogin-openrc-common
+	provides = init-logind
+	provides = init-elogind
+	conflicts = init-logind
+	conflicts = init-elogind
+
+pkgname = greetd-seat0-openrc
+	pkgdesc = Managed greetd seat0 VT7 controller OpenRC service
+	depends = greetd-multiseatd
+	depends = seat-contextd-openrc
+	depends = sglogin-openrc-common
+	provides = init-displaymanager
+	provides = init-greetd
+	conflicts = init-displaymanager
+	conflicts = init-greetd
+
+pkgname = greetd-seat1-openrc
+	pkgdesc = Additional non-VT managed greetd seat1 controller OpenRC service
+	depends = greetd-multiseatd
+	depends = seat-contextd-openrc
+	depends = sglogin-openrc-common
+
+pkgname = sglogin-seat-group-openrc
+	pkgdesc = OpenRC startup group for installed SGLogin seat service providers
+	depends = openrc
+
+pkgname = sglogin-openrc-common
+	pkgdesc = Shared OpenRC supervision and startup checks for SGLogin daemons
+	depends = coreutils
+	depends = openrc
+	depends = util-linux

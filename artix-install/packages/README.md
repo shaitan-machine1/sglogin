@@ -29,6 +29,7 @@ For installation, service commands, and rollback, see the [Artix installation gu
 | `s6/system-services` | `sglogin-seat-group-s6`, `sessiond-s6`, `seat-contextd-s6`, `seat-deviced-s6`, `seat-powerd-s6`, `logind-compat-s6`, and optional `greetd-seat0-s6` and `greetd-seat1-s6` |
 | `dinit/base` | `dinit-session-scope` (session-capable manager and client; provides `dinit-base`); `dinit` (optional init-specific binaries and hooks) |
 | `dinit/system-services` | `sglogin-seat-group-dinit`, `sessiond-dinit`, `seat-contextd-dinit`, `seat-deviced-dinit`, `seat-powerd-dinit`, `logind-compat-dinit`, and optional `greetd-seat0-dinit` and `greetd-seat1-dinit` |
+| `openrc/system-services` | `sglogin-openrc-common`, `sglogin-seat-group-openrc`, `sessiond-openrc`, `seat-contextd-openrc`, `seat-deviced-openrc`, `seat-powerd-openrc`, `logind-compat-openrc`, and optional `greetd-seat0-openrc` and `greetd-seat1-openrc` |
 | `dinit/user/service-manager` | `dinit-user-service-manager`; pair with stock Artix `dbus-dinit-user` and optional stock audio services |
 | `niri`, `kwin`, `plasma-workspace` | Pinned `niri-sglogin`, `kwin-sglogin`, and `plasma-workspace-sglogin` builds; ordinary launches and opt-in supervised modes |
 | `noctalia` | Stable Artix recipe pinned to the fork with IPC beside the Wayland socket; retains the ordinary `noctalia` package and CLI |
@@ -62,9 +63,9 @@ NSS file does not enable it in `nsswitch.conf`. Keep Artix `base` installed.
 
 ## System startup
 
-Install the system service packages for the active init, not both sets, and
-use [dinit-user-service-manager](dinit/user/service-manager/README.md) with
-either init. Enable `sessiond` separately. On s6, keep the stock Artix
+Install only the system service packages for the active init, and use
+[dinit-user-service-manager](dinit/user/service-manager/README.md) with any of
+the supported system inits. Enable `sessiond` separately. On s6, keep the stock Artix
 `s6-frontend` for system administration. The core installer does not install
 optional user services.
 
@@ -106,13 +107,33 @@ ordering against `logind` on dinit; NetworkManager watches the login1 D-Bus
 name and requests its inhibitor when the name becomes available. Do not
 install stock `elogind-dinit` alongside `logind-compat-dinit`.
 
-### Both profiles
+### OpenRC
 
-Installed `seat-deviced` and `seat-powerd` services start in parallel before
-`seat-contextd`. The group waits for the providers' existing init startup
-conditions, not socket probes. `seat-powerd` notifies after initializing and
-owning `org.SGLogin.SeatPowerd`; `seat-deviced` doesn't notify socket
-readiness. `seat-contextd` opens control sockets on demand. A manifest can
+The packages install services under `/etc/init.d` without adding them to a
+runlevel. Enable `sessiond`, `logind-compat`, and the desired `greetd-seat0`
+and/or `greetd-seat1` explicitly. `logind-compat` provides OpenRC's virtual
+`logind` for stock NetworkManager; leave its script unchanged. Do not install
+stock `elogind-openrc` or `seatd-openrc` alongside `logind-compat-openrc`.
+Use Artix's stock `dbus`, `udev`, `localmount`, and `cgroups` services, with
+unified cgroup v2 at `/sys/fs/cgroup` for Sessiond.
+
+`seat-service-providers` declares a `need` for each installed provider member
+registered under `/etc/sglogin/openrc/seat-service-providers.d`. The empty
+group is valid; it does not check provider sockets. After changing provider
+packages on a running OpenRC system, refresh its dependency cache with
+`rc-update -u` before starting the stopped seat stack. The
+four D-Bus daemons are marked started only after their **supervised child**
+answers a bounded introspection call. There is no `notify=fd:3` on these
+services because OpenRC 0.64.4 closes the notification pipe before an
+automatic respawn. `seat-deviced` has no additional readiness check. Daemon
+output is sent to syslog when one is running, tagged by the service name.
+
+### All profiles
+
+Installed `seat-deviced` and `seat-powerd` are independent prerequisites of
+`seat-contextd`. The group waits for the providers' init startup conditions,
+not socket probes. `seat-powerd` is ready after initializing and owning
+`org.SGLogin.SeatPowerd`; `seat-deviced` doesn't notify socket readiness. `seat-contextd` opens control sockets on demand. A manifest can
 exist independently of a provider's init package.
 
 Each greeter depends directly only on `seat-contextd`. The `logind-compat`
@@ -208,13 +229,18 @@ from `artix-install/packages` as a regular user:
 tests/check-install-scripts.sh
 tests/check-s6-graph.sh "$HOME/.cache/sglogin-artix-fixtures"
 SGLOGIN_ROOT_RUNNER=sudo tests/check-dinit-graph.sh "$HOME/.cache/sglogin-artix-fixtures"
+SGLOGIN_ROOT_RUNNER=sudo tests/check-openrc-graph.sh "$HOME/.cache/sglogin-artix-fixtures"
 ```
 
 The graph tests verify and extract pinned Artix service archives, build only
 the respective SGLogin service recipe, and test ordering under disposable
 supervisors with stub commands. They use bubblewrap for namespace isolation;
-they don't install packages or start any stock service. After populating the
-archive cache, run the isolated Dinit user-manager test with bubblewrap:
+they don't install packages or start any stock service. The OpenRC test also
+needs a C compiler and libdbus development files for its private-bus stubs.
+It checks optional provider membership, readiness, supervision after a crash,
+reverse stop ordering, and stock NetworkManager's virtual `logind` dependency.
+After populating the archive cache, run the isolated Dinit user-manager test
+with bubblewrap:
 
 ```sh
 SGLOGIN_ROOT_RUNNER=sudo tests/check-dinit-user.sh "$HOME/.cache/sglogin-artix-fixtures"

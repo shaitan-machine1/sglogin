@@ -1,0 +1,11 @@
+#!/usr/bin/openrc-run
+# SPDX-License-Identifier: GPL-3.0-only
+. /usr/lib/sglogin/openrc-service.sh
+command=/usr/bin/seat-powerd
+ready_name=org.SGLogin.SeatPowerd
+ready_path=/org/SGLogin/SeatPowerd
+ready_timeout=15
+
+depend() {
+    need dbus localmount udev
+}

@@ -1,0 +1,34 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-only
+# Called under a timeout by openrc-service.sh.
+call() {
+    dbus-send --system --print-reply=literal --reply-timeout=250 "$@"
+}
+
+bus_call() {
+    call --dest=org.freedesktop.DBus /org/freedesktop/DBus "$@"
+}
+
+ready() {
+    local child owner reply type pid
+    child=$(service_get_value child_pid) && [ -n "$child" ] || return 1
+    # Resolve the name first so the API probe never triggers D-Bus activation.
+    owner=$(bus_call org.freedesktop.DBus.GetNameOwner "string:$1") || return 1
+    read -r owner <<EOF
+$owner
+EOF
+    case "$owner" in :*) ;; *) return 1 ;; esac
+    reply=$(bus_call org.freedesktop.DBus.GetConnectionUnixProcessID "string:$owner") || return 1
+    read -r type pid <<EOF
+$reply
+EOF
+    [ "$type" = uint32 ] && [ "$pid" = "$child" ] &&
+        call "--dest=$owner" "$2" org.freedesktop.DBus.Introspectable.Introspect &&
+        [ "$(service_get_value child_pid)" = "$child" ]
+}
+
+if [ "$#" -eq 0 ]; then
+    until bus_call org.freedesktop.DBus.Peer.Ping >/dev/null 2>&1; do sleep .1; done
+else
+    until ready "$@" >/dev/null 2>&1; do sleep .1; done
+fi

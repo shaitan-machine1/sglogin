@@ -1,0 +1,12 @@
+#!/usr/bin/openrc-run
+# SPDX-License-Identifier: GPL-3.0-only
+. /usr/lib/sglogin/openrc-service.sh
+command=/usr/bin/sessiond
+require_cgroup2=yes
+ready_name=org.SGLogin.Sessiond1
+ready_path=/org/SGLogin/Sessiond1
+ready_timeout=25
+
+depend() {
+    need dbus localmount cgroups
+}

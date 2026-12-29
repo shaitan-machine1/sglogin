@@ -1,0 +1,5 @@
+# repo  archive  SHA-256
+system openrc-0.64.4-1-x86_64.pkg.tar.zst bbaccca00c02df374938ae443e453f6a78a782e4d0362aafacf8237a8f4c74bc
+system libeinfo-0.64.4-1-x86_64.pkg.tar.zst 97f805b2e5355ddcf0489d659c24637561b1d85162bfaf223d5778cdb236985b
+system dbus-openrc-20261208-1-any.pkg.tar.zst 33034e1ac372a46e5b6f3f03b5df4aa3597adb98a4546d5e9c7a290fffe7ee73
+world networkmanager-openrc-20261208-1-any.pkg.tar.zst 0e12c99642eaf91f9ea4e407bafe985f5f543fe02cfeb303397df3169cc9072f

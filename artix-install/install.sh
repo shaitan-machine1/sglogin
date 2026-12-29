@@ -9,19 +9,16 @@ fail() { printf '%s\n' "$*" >&2; exit 1; }
 [[ -t 0 ]] || fail 'Run this script from an interactive terminal.'
 pacman -Qq base >/dev/null || fail 'This installer requires an installed Artix base system.'
 
-IFS= read -r pid1 < /proc/1/comm || fail 'Could not read the running init from /proc/1/comm.'
-case $pid1 in
-    s6-svscan) init=s6 ;;
-    dinit) init=dinit ;;
-    *) fail "Unsupported PID 1: $pid1. Run this on the booted Artix s6 or dinit target." ;;
-esac
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+source "$script_dir/system-init.sh"
+detect_system_init
+selected_init=$init
 printf 'Detected system init: %s (PID 1: %s)\nUser service manager: Dinit\n\n' "$init" "$pid1"
 printf '%s\n' 'The user service manager can differ from the system init. This installer will not change your system init.' \
     'Manage per-user services with dinitctl --user. No optional user service packages will be installed.'
 read -r -p 'Continue? [y/N] ' answer || exit 1
 [[ $answer == [yY] || $answer == [yY][eE][sS] ]] || exit 0
 
-script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 [[ -d $script_dir/packages ]] || fail 'Run this script from a complete SGLogin checkout.'
 manifest=$script_dir/sglogin-packages-list
 [[ ! -e $manifest && ! -L $manifest ]] || fail "Package list already exists: $manifest. Move it aside before a fresh install."
@@ -33,6 +30,7 @@ recipes=(multiseatd sessiond greetd logind-compat "$init/system-services" dinit/
 names=(seat-contextd seat-deviced seat-powerd sessiond greetd-multiseatd logind-compat libseat
        "sglogin-seat-group-$init" "sessiond-$init" "seat-contextd-$init" "seat-deviced-$init" "seat-powerd-$init"
        "logind-compat-$init" "greetd-seat0-$init" dinit-user-service-manager)
+[[ $init != openrc ]] || names+=(sglogin-openrc-common)
 
 for name in "${names[@]}"; do
     if pacman -Qq -- "$name" >/dev/null 2>&1; then
@@ -104,6 +102,8 @@ for name in "${names[@]}"; do
     archives+=("$archive")
 done
 
+detect_system_init
+[[ $init == "$selected_init" ]] || fail 'The system init changed after package selection.'
 printf '\nReview the package transaction. Do not remove Artix base or the running init.\n'
 # Reserve a writable list before starting the transaction. Compare the complete
 # inventory so newly pulled runtime dependencies are included, not just targets.

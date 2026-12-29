@@ -1,0 +1,16 @@
+#!/usr/bin/openrc-run
+# SPDX-License-Identifier: GPL-3.0-only
+
+depend() {
+    local members=/etc/sglogin/openrc/seat-service-providers.d member provider
+    config "$members"
+    for member in "$members"/*; do
+        [ -f "$member" ] || continue
+        provider=${member##*/}
+        case "$provider" in *[!a-zA-Z0-9-]*) continue ;; esac
+        need "$provider"
+    done
+}
+
+start() { :; }
+stop() { :; }

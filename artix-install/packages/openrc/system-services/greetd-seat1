@@ -1,0 +1,10 @@
+#!/usr/bin/openrc-run
+# SPDX-License-Identifier: GPL-3.0-only
+. /usr/lib/sglogin/openrc-service.sh
+command=/usr/bin/greetd
+command_args='--config /etc/greetd/seat1.toml'
+retry=TERM/30/KILL/2
+
+depend() {
+    need seat-contextd
+}

@@ -6,7 +6,7 @@ DESC is primarily intended for developers who might want to use that in their DE
 
 # Install SGLogin core
 
-This guide configures a single seat on an existing Artix system running **s6** or **dinit**.
+This guide configures a single seat on an existing Artix system running **s6**, **Dinit**, or **OpenRC**.
 
 This is all **experimental** and may **break your system**. It is intended for people who are interested in the project, are curious to try out, or want to ship it in their distro. This guide assumes you **know what you are doing**. If you don't know what you are doing, then at least use a disposable VM.
 
@@ -16,7 +16,7 @@ Log out of your desktop and see your greeter.
 
 Switch to VT 1-6, outside of 7-12. Let's say you pick VT2.
 
-Disable services of `Turnstile`, `Userspawn`, `Seatd`, `Elogind`, and your greeter/display manager(like `SDDM`/`Greetd`). After that check if your greeter is indeed **not** running(usually on VT7).
+Stop and disable `Turnstile`, `Userspawn`, `Seatd`, `Elogind`, and your current greeter/display manager (such as SDDM or Greetd). Check that the greeter is no longer running. On OpenRC, use `rc-service NAME stop` and `rc-update del NAME RUNLEVEL`; check `rc-update show` for enabled services, including `elogind` in `boot`. Keep a separate recovery VT or SSH session.
 
 Then install:
 ```sh
@@ -36,14 +36,14 @@ cd sglogin
 ./artix-install/install.sh
 ```
 
-This script detects if your PID1 is dinit or s6-svscan. It will ask you to confirm if it's correct, then build and install corresponding service packages.
+The script detects the running init, verifies `/sbin/init`, and asks you to confirm before building and installing the matching service packages. It does not switch init systems.
 
 As for user service manager, there is only `dinit --user`, the script will ask you to confirm that.
 
 The script doesn't silently install the packages, it build them, and shows you the pacman transaction where you confirm it. It will ask you to uninstall these packages, because of these conflicts:
 - `logind-compat` conflicts with `elogind`(same for `elogind-<init>`)
 - `libseat` conflicts with `seatd`
-- `greetd-multiseatd` conflicts with `greetd` (same for `greetd-<init>`).
+- `greetd-multiseatd` conflicts with `greetd` (same for `greetd-<init>`). On OpenRC, `greetd-seat0-openrc` also replaces the current OpenRC display-manager service package, such as `sddm-openrc`.
 
 These are ok, and you can agree to uninstall them.
 
@@ -82,6 +82,20 @@ sudo dinitctl enable sessiond
 sudo dinitctl enable logind-compat
 sudo dinitctl enable greetd-seat0
 ```
+
+For OpenRC, enable and start the three entry points explicitly. OpenRC starts the seat providers and context daemon as dependencies; do not add those separately to the runlevel.
+
+```sh
+sudo rc-update add sessiond default
+sudo rc-update add logind-compat default
+sudo rc-update add greetd-seat0 default
+sudo rc-service sessiond start
+sudo rc-service logind-compat start
+sudo rc-service greetd-seat0 start
+rc-status
+```
+
+The OpenRC service name is `logind-compat`; `logind` is the virtual service that stock NetworkManager uses. Sessiond needs unified cgroup v2 at `/sys/fs/cgroup` (Artix's OpenRC default).
 
 For s6, this should enable your services and **fix the DB**. If this didn't work, and you entered elogind startup bootloop, please open an issue.
 ```sh
@@ -123,12 +137,14 @@ If your system isn't working, use live artix from USB drive to fix it. I have pr
 
 ## 5. If you want to uninstall everything
 
-Disable services that you have enabled and uninstall the packages. Then run:
+Stop and disable the SGLogin services and remove the PAM hook before removing packages. On OpenRC, stop the greeter and `logind-compat` before `seat-contextd`, then stop `seat-service-providers` and the providers. Stop `sessiond` separately. If a running stock service uses `logind`, stop it from a local recovery terminal first; stopping NetworkManager can disconnect SSH. Remove any enabled SGLogin entries with `rc-update del NAME RUNLEVEL`.
+
 ```sh
 sudo ./artix-install/pam.sh disable
+./artix-install/uninstall.sh ./sglogin-packages-list
 ```
 
-Then run `uninstall.sh` that accepts a file with packages. It should work, but if it doesn't, manually uninstall packages listed in `sglogin-packages-list`.
+The script uses the recorded package list and restores the stock elogind packages if it is removing `logind-compat`. Review the transaction before confirming. After rollback, restore the stock services you want to enable.
 
 
 # Install DESC
